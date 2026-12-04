@@ -20,8 +20,9 @@ jq -n --arg v "$version" --arg s "$src_hash" --arg c "$fake" --arg r "$rust_vers
   '{version: $v, srcHash: $s, cargoHash: $c, rustVersion: $r}' > "$root/release.json"
 git -C "$root" add release.json Cargo.lock
 
-cargo_hash=$(cd "$root" && nix build .#zed-editor.cargoDeps --no-link 2>&1 | sed -n 's/.*got: *//p' | tail -1)
-[ -n "$cargo_hash" ] || { echo "could not compute cargoHash" >&2; exit 1; }
+build_log=$(cd "$root" && nix build .#zed-editor.cargoDeps --no-link 2>&1 || true)
+cargo_hash=$(sed -n 's/.*got: *//p' <<<"$build_log" | tail -1)
+[ -n "$cargo_hash" ] || { echo "$build_log" >&2; echo "could not compute cargoHash" >&2; exit 1; }
 jq --arg c "$cargo_hash" '.cargoHash = $c' "$root/release.json" > "$work/release.json"
 mv "$work/release.json" "$root/release.json"
 echo "updated to $version"
