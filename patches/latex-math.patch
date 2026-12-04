@@ -1,0 +1,2413 @@
+From 62ac080eadb045734176e55ef48b612c427363f5 Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Fri, 4 Dec 2026 08:15:51 +0530
+Subject: [PATCH] latex
+
+---
+ Cargo.toml                                    |   10 +
+ crates/acp_thread/src/acp_thread.rs           |    1 +
+ crates/latex_render/Cargo.toml                |   31 +
+ crates/latex_render/LICENSE-GPL               |    1 +
+ crates/latex_render/src/latex_render.rs       | 1341 +++++++++++++++++
+ crates/markdown/Cargo.toml                    |    1 +
+ crates/markdown/src/markdown.rs               |  316 +++-
+ crates/markdown/src/parser.rs                 |  417 ++++-
+ .../src/markdown_preview_view.rs              |    1 +
+ 9 files changed, 2110 insertions(+), 9 deletions(-)
+ create mode 100644 crates/latex_render/Cargo.toml
+ create mode 120000 crates/latex_render/LICENSE-GPL
+ create mode 100644 crates/latex_render/src/latex_render.rs
+
+diff --git a/Cargo.toml b/Cargo.toml
+index a58ed4d..11aab47 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -134,6 +134,7 @@ members = [
+     "crates/language_selector",
+     "crates/language_tools",
+     "crates/languages",
++    "crates/latex_render",
+     "crates/line_ending_selector",
+     "crates/livekit_api",
+     "crates/livekit_client",
+@@ -413,6 +414,7 @@ language_onboarding = { path = "crates/language_onboarding" }
+ language_selector = { path = "crates/language_selector" }
+ language_tools = { path = "crates/language_tools" }
+ languages = { path = "crates/languages" }
++latex_render = { path = "crates/latex_render" }
+ line_ending_selector = { path = "crates/line_ending_selector" }
+ livekit_api = { path = "crates/livekit_api" }
+ livekit_client = { path = "crates/livekit_client" }
+@@ -538,6 +540,7 @@ ztracing_macro = { path = "crates/ztracing_macro" }
+ 
+ accesskit = { version = "0.24.0", features = ["enumn"] }
+ accesskit_macos = "0.26.0"
++ab_glyph = "0.2"
+ accesskit_unix = "0.22"
+ accesskit_windows = "0.34"
+ agent-client-protocol = { version = "=5.5.1", features = ["schemars", "unstable", "unstable_protocol_v2"] }
+@@ -873,6 +876,12 @@ pulldown-cmark = { version = "0.13.0", default-features = false }
+ quick-xml = "0.41"
+ quote = "1.0.9"
+ rand = { version = "0.9", default-features = false, features = ["std", "std_rng", "os_rng"] }
++ratex-font = { git = "https://github.com/erweixin/RaTeX", rev = "7a5f242b3f7ae45ae891730f88b0a51559f20ce4" }
++ratex-font-loader = { git = "https://github.com/erweixin/RaTeX", rev = "7a5f242b3f7ae45ae891730f88b0a51559f20ce4", features = ["embed-fonts"] }
++ratex-katex-fonts = { git = "https://github.com/erweixin/RaTeX", rev = "7a5f242b3f7ae45ae891730f88b0a51559f20ce4" }
++ratex-layout = { git = "https://github.com/erweixin/RaTeX", rev = "7a5f242b3f7ae45ae891730f88b0a51559f20ce4" }
++ratex-parser = { git = "https://github.com/erweixin/RaTeX", rev = "7a5f242b3f7ae45ae891730f88b0a51559f20ce4" }
++ratex-types = { git = "https://github.com/erweixin/RaTeX", rev = "7a5f242b3f7ae45ae891730f88b0a51559f20ce4" }
+ raw-window-handle = "0.6"
+ rayon = "1.8"
+ regex = { version = "1.5", default-features = false, features = ["std", "perf"] }
+@@ -977,6 +986,7 @@ tree-sitter-ruby = "0.23"
+ tree-sitter-rust = "0.24.2"
+ tree-sitter-typescript = { git = "https://github.com/zed-industries/tree-sitter-typescript", rev = "e2c53597d6a5d9cf7bbe8dccde576fe1e46c5899" } # https://github.com/tree-sitter/tree-sitter-typescript/pull/347
+ tree-sitter-yaml = { git = "https://github.com/zed-industries/tree-sitter-yaml", rev = "baff0b51c64ef6a1fb1f8390f3ad6015b83ec13a" }
++ttf-parser = "0.25"
+ unicase = "2.6"
+ unicode-bidi = { version = "0.3.18", default-features = false, features = [
+     "hardcoded-data",
+diff --git a/crates/acp_thread/src/acp_thread.rs b/crates/acp_thread/src/acp_thread.rs
+index 6927468..e779df1 100644
+--- a/crates/acp_thread/src/acp_thread.rs
++++ b/crates/acp_thread/src/acp_thread.rs
+@@ -2900,6 +2900,7 @@ impl ContentBlock {
+                 None,
+                 MarkdownOptions {
+                     render_mermaid_diagrams: true,
++                    render_math: true,
+                     render_metadata_blocks: true,
+                     defer_parsing: true,
+                     ..Default::default()
+diff --git a/crates/latex_render/Cargo.toml b/crates/latex_render/Cargo.toml
+new file mode 100644
+index 0000000..cb91562
+--- /dev/null
++++ b/crates/latex_render/Cargo.toml
+@@ -0,0 +1,31 @@
++[package]
++name = "latex_render"
++version = "0.1.0"
++edition.workspace = true
++publish.workspace = true
++license = "GPL-3.0-or-later"
++
++[lints]
++workspace = true
++
++[lib]
++path = "src/latex_render.rs"
++doctest = false
++
++[dependencies]
++ab_glyph.workspace = true
++anyhow.workspace = true
++collections.workspace = true
++futures.workspace = true
++gpui.workspace = true
++log.workspace = true
++parking_lot.workspace = true
++ratex-font.workspace = true
++ratex-font-loader.workspace = true
++ratex-katex-fonts.workspace = true
++ratex-layout.workspace = true
++ratex-parser.workspace = true
++ratex-types.workspace = true
++
++[dev-dependencies]
++ttf-parser.workspace = true
+diff --git a/crates/latex_render/LICENSE-GPL b/crates/latex_render/LICENSE-GPL
+new file mode 120000
+index 0000000..89e542f
+--- /dev/null
++++ b/crates/latex_render/LICENSE-GPL
+@@ -0,0 +1 @@
++../../LICENSE-GPL
+\ No newline at end of file
+diff --git a/crates/latex_render/src/latex_render.rs b/crates/latex_render/src/latex_render.rs
+new file mode 100644
+index 0000000..98aff0e
+--- /dev/null
++++ b/crates/latex_render/src/latex_render.rs
+@@ -0,0 +1,1341 @@
++use ab_glyph::{Font as _, FontRef, OutlineCurve};
++use anyhow::Result;
++use collections::HashMap;
++use futures::StreamExt;
++use futures::channel::mpsc;
++use gpui::{
++    App, BackgroundExecutor, Bounds, Context, Element, ElementId, FontId as GpuiFontId, FontStyle,
++    FontWeight, GlobalElementId, GlyphId, Hsla, InspectorElementId, LayoutId, PathBuilder, Pixels,
++    Point, Rgba, Style, Task, TextRun, Window, fill, point, px, size,
++};
++use parking_lot::{Mutex, RwLock};
++use ratex_font::FontId;
++use ratex_font_loader::outline_cache;
++use ratex_types::color::Color as RatexColor;
++use ratex_types::display_item::{DisplayItem, DisplayList};
++use ratex_types::path_command::PathCommand;
++use std::borrow::Cow;
++use std::sync::{Arc, OnceLock};
++
++static UNDERSCORE_ESCAPE: &str = r"\_";
++
++// Glyph outline coordinates come from ab_glyph in font design units. Most KaTeX
++// faces report 1000 units per em; fall back to that when the face doesn't advertise.
++const DEFAULT_UNITS_PER_EM: f32 = 1000.0;
++
++// Outline points whose mapped pixel distance is below this are considered to
++// continue the current sub-path rather than starting a new one. Matches the
++// upstream ratex-svg standalone tolerance.
++const SUBPATH_JOIN_TOLERANCE: f32 = 0.01;
++
++// Default stroke width for unfilled ratex SVG paths (radicals, large delimiters).
++// ratex-svg's standalone export uses 1.5 user units at its default em; ours is
++// applied in device-pixel space so we scale with font size.
++const STROKE_WIDTH_EM: f32 = 1.5 / 40.0;
++
++struct KatexFace {
++    id: FontId,
++    filename: &'static str,
++    family: &'static str,
++    weight: FontWeight,
++    style: FontStyle,
++}
++
++// The embedded KaTeX faces ratex can emit, with the family/weight/style they
++// advertise to font databases. CJK and emoji fallbacks resolve to system fonts
++// at runtime and are handled by the outline-tessellation fallback instead.
++const KATEX_FACES: &[KatexFace] = &[
++    KatexFace {
++        id: FontId::AmsRegular,
++        filename: "KaTeX_AMS-Regular.ttf",
++        family: "KaTeX_AMS",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::CaligraphicRegular,
++        filename: "KaTeX_Caligraphic-Regular.ttf",
++        family: "KaTeX_Caligraphic",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::FrakturRegular,
++        filename: "KaTeX_Fraktur-Regular.ttf",
++        family: "KaTeX_Fraktur",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::FrakturBold,
++        filename: "KaTeX_Fraktur-Bold.ttf",
++        family: "KaTeX_Fraktur",
++        weight: FontWeight::BOLD,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::MainBold,
++        filename: "KaTeX_Main-Bold.ttf",
++        family: "KaTeX_Main",
++        weight: FontWeight::BOLD,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::MainBoldItalic,
++        filename: "KaTeX_Main-BoldItalic.ttf",
++        family: "KaTeX_Main",
++        weight: FontWeight::BOLD,
++        style: FontStyle::Italic,
++    },
++    KatexFace {
++        id: FontId::MainItalic,
++        filename: "KaTeX_Main-Italic.ttf",
++        family: "KaTeX_Main",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Italic,
++    },
++    KatexFace {
++        id: FontId::MainRegular,
++        filename: "KaTeX_Main-Regular.ttf",
++        family: "KaTeX_Main",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::MathBoldItalic,
++        filename: "KaTeX_Math-BoldItalic.ttf",
++        family: "KaTeX_Math",
++        weight: FontWeight::BOLD,
++        style: FontStyle::Italic,
++    },
++    KatexFace {
++        id: FontId::MathItalic,
++        filename: "KaTeX_Math-Italic.ttf",
++        family: "KaTeX_Math",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Italic,
++    },
++    KatexFace {
++        id: FontId::SansSerifBold,
++        filename: "KaTeX_SansSerif-Bold.ttf",
++        family: "KaTeX_SansSerif",
++        weight: FontWeight::BOLD,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::SansSerifItalic,
++        filename: "KaTeX_SansSerif-Italic.ttf",
++        family: "KaTeX_SansSerif",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Italic,
++    },
++    KatexFace {
++        id: FontId::SansSerifRegular,
++        filename: "KaTeX_SansSerif-Regular.ttf",
++        family: "KaTeX_SansSerif",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::ScriptRegular,
++        filename: "KaTeX_Script-Regular.ttf",
++        family: "KaTeX_Script",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::Size1Regular,
++        filename: "KaTeX_Size1-Regular.ttf",
++        family: "KaTeX_Size1",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::Size2Regular,
++        filename: "KaTeX_Size2-Regular.ttf",
++        family: "KaTeX_Size2",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::Size3Regular,
++        filename: "KaTeX_Size3-Regular.ttf",
++        family: "KaTeX_Size3",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::Size4Regular,
++        filename: "KaTeX_Size4-Regular.ttf",
++        family: "KaTeX_Size4",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++    KatexFace {
++        id: FontId::TypewriterRegular,
++        filename: "KaTeX_Typewriter-Regular.ttf",
++        family: "KaTeX_Typewriter",
++        weight: FontWeight::NORMAL,
++        style: FontStyle::Normal,
++    },
++];
++
++/// Logical-em dimensions of a rendered formula. Multiply by the target font size to get pixel dimensions.
++#[derive(Clone, Copy, Debug)]
++pub struct RenderedFormula {
++    pub width: f64,
++    pub height: f64,
++    pub depth: f64,
++}
++
++/// Parsed and laid-out formula. Cheap to clone (display list lives behind `Arc`), repaints just walk the stored display list.
++#[derive(Clone)]
++pub struct PreparedFormula {
++    pub display_list: Arc<DisplayList>,
++    pub metrics: RenderedFormula,
++}
++
++#[derive(Clone)]
++enum CacheState {
++    Pending,
++    Ready(Result<PreparedFormula, Arc<String>>),
++}
++
++struct CacheEntry {
++    state: CacheState,
++    last_used: u64,
++}
++
++// Editing leaves an entry per prefix typed. Visible formulas are re-requested
++// every frame, so their timestamps keep them out of the evicted set.
++const MAX_CACHE_ENTRIES: usize = 512;
++const CACHE_EVICTION_BATCH: usize = MAX_CACHE_ENTRIES / 4;
++
++#[derive(Default)]
++struct FormulaCache {
++    inline: HashMap<String, CacheEntry>,
++    display: HashMap<String, CacheEntry>,
++    clock: u64,
++}
++
++impl FormulaCache {
++    fn entries(&mut self, display: bool) -> &mut HashMap<String, CacheEntry> {
++        if display {
++            &mut self.display
++        } else {
++            &mut self.inline
++        }
++    }
++
++    fn tick(&mut self) -> u64 {
++        self.clock += 1;
++        self.clock
++    }
++
++    fn evict_if_needed(&mut self) {
++        if self.inline.len() + self.display.len() <= MAX_CACHE_ENTRIES {
++            return;
++        }
++        let mut timestamps: Vec<u64> = self
++            .inline
++            .values()
++            .chain(self.display.values())
++            .map(|entry| entry.last_used)
++            .collect();
++        let cutoff_index = CACHE_EVICTION_BATCH.min(timestamps.len() - 1);
++        let (_, cutoff, _) = timestamps.select_nth_unstable(cutoff_index);
++        let cutoff = *cutoff;
++        let keep = |entry: &CacheEntry| {
++            entry.last_used > cutoff || matches!(entry.state, CacheState::Pending)
++        };
++        self.inline.retain(|_, entry| keep(entry));
++        self.display.retain(|_, entry| keep(entry));
++    }
++}
++
++pub struct LatexRenderer {
++    cache: Arc<Mutex<FormulaCache>>,
++    executor: BackgroundExecutor,
++    on_render_complete: Option<Arc<dyn Fn() + Send + Sync>>,
++    _notify_task: Option<Task<()>>,
++}
++
++impl LatexRenderer {
++    /// Build a renderer wired to re-render the owning view whenever a formula
++    /// finishes parsing in the background. Spawns and owns the foreground
++    /// bridge task internally, so callers don't have to thread an mpsc channel through their setup code.
++    pub fn for_view<T: 'static>(executor: BackgroundExecutor, cx: &mut Context<T>) -> Self {
++        let (tx, mut rx) = mpsc::unbounded::<()>();
++        let notify_task = cx.spawn(async move |this, cx| {
++            while rx.next().await.is_some() {
++                if this.update(cx, |_, cx| cx.notify()).is_err() {
++                    break;
++                }
++            }
++        });
++        Self {
++            cache: Arc::new(Mutex::new(FormulaCache::default())),
++            executor,
++            on_render_complete: Some(Arc::new(move || {
++                if tx.unbounded_send(()).is_err() {
++                    log::debug!("latex_render: skipping notify for dropped view");
++                }
++            })),
++            _notify_task: Some(notify_task),
++        }
++    }
++
++    /// Returns `None` while parsing/layout is still in progress. Returns
++    /// `Some(Ok(...))` with the cached display list once ready, or `Some(Err(...))`
++    /// if parsing failed.
++    ///
++    /// Colorless: laying out in black lets one entry serve every theme.
++    pub fn render(&self, source: &str, display: bool) -> Option<Result<PreparedFormula, String>> {
++        let clean_source = sanitize_source(source);
++
++        let owned_source = {
++            let mut cache = self.cache.lock();
++            let clock = cache.tick();
++            if let Some(entry) = cache.entries(display).get_mut(clean_source.as_ref()) {
++                entry.last_used = clock;
++                return match &entry.state {
++                    CacheState::Pending => None,
++                    CacheState::Ready(result) => {
++                        Some(result.clone().map_err(|error| error.as_ref().clone()))
++                    }
++                };
++            }
++            let owned_source = clean_source.into_owned();
++            cache.entries(display).insert(
++                owned_source.clone(),
++                CacheEntry {
++                    state: CacheState::Pending,
++                    last_used: clock,
++                },
++            );
++            cache.evict_if_needed();
++            owned_source
++        };
++
++        self.executor
++            .spawn({
++                let cache = self.cache.clone();
++                let on_complete = self.on_render_complete.clone();
++                async move {
++                    let state = match parse_and_layout(&owned_source, display) {
++                        Ok(prepared) => CacheState::Ready(Ok(prepared)),
++                        Err(error) => CacheState::Ready(Err(Arc::new(error.to_string()))),
++                    };
++                    {
++                        let mut cache = cache.lock();
++                        let clock = cache.tick();
++                        cache.entries(display).insert(
++                            owned_source,
++                            CacheEntry {
++                                state,
++                                last_used: clock,
++                            },
++                        );
++                    }
++                    if let Some(callback) = on_complete {
++                        callback();
++                    }
++                }
++            })
++            .detach();
++
++        None
++    }
++}
++
++/// Prettier rewrites `_` inside math as `\_`, which breaks subscripts.
++fn sanitize_source(source: &str) -> Cow<'_, str> {
++    let trimmed = source.trim();
++    if trimmed.contains(UNDERSCORE_ESCAPE) {
++        Cow::Owned(trimmed.replace(UNDERSCORE_ESCAPE, "_"))
++    } else {
++        Cow::Borrowed(trimmed)
++    }
++}
++
++fn parse_and_layout(source: &str, display: bool) -> Result<PreparedFormula> {
++    use ratex_layout::{LayoutOptions, layout, to_display_list};
++    use ratex_parser::parse;
++    use ratex_types::math_style::MathStyle;
++
++    let ast = parse(source).map_err(|error| anyhow::anyhow!("LaTeX parse error: {error}"))?;
++    let opts = LayoutOptions::default()
++        .with_style(if display {
++            MathStyle::Display
++        } else {
++            MathStyle::Text
++        })
++        .with_color(RatexColor::BLACK);
++    let lbox = layout(&ast, &opts);
++    let dl = to_display_list(&lbox);
++    let metrics = RenderedFormula {
++        width: dl.width,
++        height: dl.height,
++        depth: dl.depth,
++    };
++    Ok(PreparedFormula {
++        display_list: Arc::new(dl),
++        metrics,
++    })
++}
++
++/// Where a formula sits relative to surrounding content.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum MathPlacement {
++    /// Math flows with text: the element occupies a line-height-tall slot and the formula baseline is pinned to the surrounding text's baseline.
++    Inline,
++    /// Math owns its own block: a tight box (formula width by height plus depth) meant for a centered display container.
++    Display,
++}
++
++/// Build a GPUI element that paints `formula` natively. The formula's em size
++/// is the inherited text style's font size times `font_scale`, and it draws in
++/// the inherited text color (for any item the formula didn't recolor).
++///
++/// All metrics are resolved from `window.text_style()` during this element's
++/// own layout and paint, not captured at build time. Sibling text elements
++/// resolve their fonts and line heights the same way, so inline placement
++/// stays exact under enclosing div text-style refinements (paragraph
++/// line-height overrides, heading font sizes) and at any zoom level.
++///
++/// For [`MathPlacement::Inline`], descenders paint past the slot bottom by
++/// design (no overflow clipping). GPUI does not feed text-glyph baselines into
++/// taffy, so `items_baseline` on a flex container treats every item's baseline
++/// as its bottom edge. Making this element the same height as the host text
++/// line and offsetting the painted formula inside is what lines the baselines up.
++pub fn latex_formula_element(
++    formula: PreparedFormula,
++    placement: MathPlacement,
++    font_scale: f32,
++) -> LatexFormulaElement {
++    LatexFormulaElement {
++        formula,
++        placement,
++        font_scale,
++    }
++}
++
++pub struct LatexFormulaElement {
++    formula: PreparedFormula,
++    placement: MathPlacement,
++    font_scale: f32,
++}
++
++/// Public only as this element's `Element::RequestLayoutState`.
++pub struct ResolvedFormulaLayout {
++    em: f32,
++    size: gpui::Size<Pixels>,
++    /// Top of the painted formula relative to the element's top.
++    formula_top: f32,
++}
++
++impl LatexFormulaElement {
++    fn resolve_layout(&self, window: &Window) -> ResolvedFormulaLayout {
++        let text_style = window.text_style();
++        let rem_size = window.rem_size();
++        let text_font_size = text_style.font_size.to_pixels(rem_size);
++        let em = f32::from(text_font_size) * self.font_scale;
++        let width = self.formula.metrics.width as f32 * em;
++        let height = self.formula.metrics.height as f32 * em;
++        let depth = self.formula.metrics.depth as f32 * em;
++        match self.placement {
++            MathPlacement::Inline => {
++                let line_height = text_style.line_height_in_pixels(rem_size);
++                // Match the surrounding text's painted baseline exactly: shape
++                // a probe line through the same pipeline text elements use, and
++                // reproduce text painting's `(line_height - ascent - descent) /
++                // 2 + ascent` placement. Font-header metrics can differ
++                // slightly from the shaped line's ascent/descent, which reads
++                // as the formula sitting a hair below the text baseline.
++                let probe = window.text_system().shape_line(
++                    "x".into(),
++                    text_font_size,
++                    &[TextRun {
++                        len: 1,
++                        font: text_style.font(),
++                        color: text_style.color,
++                        background_color: None,
++                        underline: None,
++                        strikethrough: None,
++                    }],
++                    None,
++                );
++                let text_baseline =
++                    (line_height - probe.ascent - probe.descent) / 2. + probe.ascent;
++                ResolvedFormulaLayout {
++                    em,
++                    size: size(px(width), line_height),
++                    formula_top: f32::from(text_baseline) - height,
++                }
++            }
++            MathPlacement::Display => ResolvedFormulaLayout {
++                em,
++                size: size(px(width), px(height + depth)),
++                formula_top: 0.0,
++            },
++        }
++    }
++}
++
++impl Element for LatexFormulaElement {
++    type RequestLayoutState = ResolvedFormulaLayout;
++    type PrepaintState = ();
++
++    fn id(&self) -> Option<ElementId> {
++        None
++    }
++
++    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
++        None
++    }
++
++    fn request_layout(
++        &mut self,
++        _id: Option<&GlobalElementId>,
++        _inspector_id: Option<&InspectorElementId>,
++        window: &mut Window,
++        cx: &mut App,
++    ) -> (LayoutId, ResolvedFormulaLayout) {
++        let mut style = Style::default();
++        let resolved = self.resolve_layout(window);
++        style.size.width = resolved.size.width.into();
++        style.size.height = resolved.size.height.into();
++        (window.request_layout(style, [], cx), resolved)
++    }
++
++    fn prepaint(
++        &mut self,
++        _id: Option<&GlobalElementId>,
++        _inspector_id: Option<&InspectorElementId>,
++        _bounds: Bounds<Pixels>,
++        _request_layout: &mut ResolvedFormulaLayout,
++        _window: &mut Window,
++        _cx: &mut App,
++    ) {
++    }
++
++    fn paint(
++        &mut self,
++        _id: Option<&GlobalElementId>,
++        _inspector_id: Option<&InspectorElementId>,
++        bounds: Bounds<Pixels>,
++        resolved: &mut ResolvedFormulaLayout,
++        _prepaint: &mut (),
++        window: &mut Window,
++        _cx: &mut App,
++    ) {
++        let color = window.text_style().color;
++        let origin = point(bounds.origin.x, bounds.origin.y + px(resolved.formula_top));
++        paint_display_list(
++            window,
++            origin,
++            resolved.em,
++            color,
++            &self.formula.display_list,
++        );
++    }
++}
++
++fn paint_display_list(
++    window: &mut Window,
++    origin: Point<Pixels>,
++    em: f32,
++    default_color: Hsla,
++    display_list: &DisplayList,
++) {
++    let ox = f32::from(origin.x);
++    let oy = f32::from(origin.y);
++    for item in &display_list.items {
++        match item {
++            DisplayItem::GlyphPath {
++                x,
++                y,
++                scale,
++                font,
++                char_code,
++                color,
++            } => {
++                let color = ratex_to_hsla(*color, default_color);
++                paint_glyph(
++                    window,
++                    ox,
++                    oy,
++                    em,
++                    *x as f32,
++                    *y as f32,
++                    *scale as f32,
++                    font,
++                    *char_code,
++                    color,
++                );
++            }
++            DisplayItem::Line {
++                x,
++                y,
++                width,
++                thickness,
++                color,
++                dashed,
++            } => {
++                let color = ratex_to_hsla(*color, default_color);
++                let thickness_px = (*thickness as f32) * em;
++                let x_px = ox + (*x as f32) * em;
++                let center_y_px = oy + (*y as f32) * em;
++                let width_px_val = (*width as f32) * em;
++                if *dashed {
++                    paint_dashed_line(window, x_px, center_y_px, width_px_val, thickness_px, color);
++                } else {
++                    // Snap rules (fraction bars, overlines) to device pixels like
++                    // GPUI underlines, so a thin bar lands on one pixel row
++                    // instead of smearing in half-tones across two.
++                    let scale_factor = window.scale_factor();
++                    let thickness_snapped =
++                        (thickness_px * scale_factor).round().max(1.0) / scale_factor;
++                    let top_px =
++                        ((center_y_px - thickness_px / 2.0) * scale_factor).round() / scale_factor;
++                    let bounds = Bounds {
++                        origin: point(px(x_px), px(top_px)),
++                        size: size(px(width_px_val), px(thickness_snapped)),
++                    };
++                    window.paint_quad(fill(bounds, color));
++                }
++            }
++            DisplayItem::Rect {
++                x,
++                y,
++                width,
++                height,
++                color,
++            } => {
++                let color = ratex_to_hsla(*color, default_color);
++                let bounds = Bounds {
++                    origin: point(px(ox + (*x as f32) * em), px(oy + (*y as f32) * em)),
++                    size: size(px((*width as f32) * em), px((*height as f32) * em)),
++                };
++                window.paint_quad(fill(bounds, color));
++            }
++            DisplayItem::Path {
++                x,
++                y,
++                commands,
++                fill: filled,
++                color,
++            } => {
++                let color = ratex_to_hsla(*color, default_color);
++                paint_em_path(
++                    window,
++                    ox + (*x as f32) * em,
++                    oy + (*y as f32) * em,
++                    em,
++                    commands,
++                    *filled,
++                    color,
++                );
++            }
++        }
++    }
++}
++
++fn ratex_to_hsla(color: RatexColor, default: Hsla) -> Hsla {
++    // Layout stamps black on anything the source did not recolor itself.
++    if color == RatexColor::BLACK {
++        return default;
++    }
++    Rgba {
++        r: color.r,
++        g: color.g,
++        b: color.b,
++        a: color.a,
++    }
++    .into()
++}
++
++fn paint_em_path(
++    window: &mut Window,
++    origin_x_px: f32,
++    origin_y_px: f32,
++    em: f32,
++    commands: &[PathCommand],
++    filled: bool,
++    color: Hsla,
++) {
++    // ratex emits one DisplayItem::Path with multiple subpaths separated by `MoveTo`.
++    // Lyon's fill tessellator behaves more reliably when each subpath is built as its
++    // own Path, matching ratex-svg's approach of emitting one `<path>` per subpath.
++    let mut subpath_start: Option<usize> = None;
++    for (i, cmd) in commands.iter().enumerate() {
++        if matches!(cmd, PathCommand::MoveTo { .. }) {
++            if let Some(start) = subpath_start
++                && start < i
++            {
++                paint_subpath(
++                    window,
++                    origin_x_px,
++                    origin_y_px,
++                    em,
++                    &commands[start..i],
++                    filled,
++                    color,
++                );
++            }
++            subpath_start = Some(i);
++        }
++    }
++    if let Some(start) = subpath_start
++        && start < commands.len()
++    {
++        paint_subpath(
++            window,
++            origin_x_px,
++            origin_y_px,
++            em,
++            &commands[start..],
++            filled,
++            color,
++        );
++    }
++}
++
++// Filled subpaths at most this many device pixels across one axis are painted
++// as snapped quads instead of tessellated paths. Extensible delimiter bars
++// (`\|`, `\left|`) are ~0.04em wide, under a device pixel at body sizes, and
++// antialias into near-invisible smears when they straddle pixel boundaries,
++// making the same delimiter visible on one side of a formula and not the other.
++const HAIRLINE_MAX_DEVICE_PX: f32 = 2.0;
++// A subpath only counts as a hairline strip when it is this many times longer
++// than it is thick, so small square-ish path pieces still tessellate normally.
++const HAIRLINE_MIN_ASPECT: f32 = 4.0;
++
++fn paint_subpath(
++    window: &mut Window,
++    origin_x_px: f32,
++    origin_y_px: f32,
++    em: f32,
++    commands: &[PathCommand],
++    filled: bool,
++    color: Hsla,
++) {
++    if filled
++        && let Some(bounds) = hairline_strip_bounds(window, origin_x_px, origin_y_px, em, commands)
++    {
++        window.paint_quad(fill(bounds, color));
++        return;
++    }
++    let stroke_width = px(STROKE_WIDTH_EM * em);
++    let mut builder = if filled {
++        PathBuilder::fill()
++    } else {
++        PathBuilder::stroke(stroke_width)
++    };
++    let map = |x: f64, y: f64| {
++        point(
++            px(origin_x_px + x as f32 * em),
++            px(origin_y_px + y as f32 * em),
++        )
++    };
++    let mut started = false;
++    for cmd in commands {
++        match *cmd {
++            PathCommand::MoveTo { x, y } => {
++                builder.move_to(map(x, y));
++                started = true;
++            }
++            PathCommand::LineTo { x, y } => {
++                builder.line_to(map(x, y));
++            }
++            PathCommand::QuadTo { x1, y1, x, y } => {
++                builder.curve_to(map(x, y), map(x1, y1));
++            }
++            PathCommand::CubicTo {
++                x1,
++                y1,
++                x2,
++                y2,
++                x,
++                y,
++            } => {
++                builder.cubic_bezier_to(map(x, y), map(x1, y1), map(x2, y2));
++            }
++            PathCommand::Close => {
++                builder.close();
++            }
++        }
++    }
++    if started && filled {
++        // Auto-close any subpath that ratex left open: fill tessellation requires
++        // a closed loop, otherwise lyon stitches a straight edge across the gap.
++        builder.close();
++    }
++    if let Ok(path) = builder.build() {
++        window.paint_path(path, color);
++    }
++}
++
++/// If `commands` outline a thin vertical or horizontal strip, return its
++/// device-pixel-snapped bounds (thin axis at least one device pixel) so the
++/// caller can draw a quad instead of tessellating. Rounded strip ends are
++/// flattened into the quad; at hairline sizes the difference is invisible.
++fn hairline_strip_bounds(
++    window: &Window,
++    origin_x_px: f32,
++    origin_y_px: f32,
++    em: f32,
++    commands: &[PathCommand],
++) -> Option<Bounds<Pixels>> {
++    let mut min = (f32::MAX, f32::MAX);
++    let mut max = (f32::MIN, f32::MIN);
++    let mut extend = |x: f64, y: f64| {
++        let (x, y) = (x as f32, y as f32);
++        min = (min.0.min(x), min.1.min(y));
++        max = (max.0.max(x), max.1.max(y));
++    };
++    for cmd in commands {
++        match *cmd {
++            PathCommand::MoveTo { x, y } | PathCommand::LineTo { x, y } => extend(x, y),
++            PathCommand::QuadTo { x1, y1, x, y } => {
++                extend(x1, y1);
++                extend(x, y);
++            }
++            PathCommand::CubicTo {
++                x1,
++                y1,
++                x2,
++                y2,
++                x,
++                y,
++            } => {
++                extend(x1, y1);
++                extend(x2, y2);
++                extend(x, y);
++            }
++            PathCommand::Close => {}
++        }
++    }
++    if min.0 > max.0 || min.1 > max.1 {
++        return None;
++    }
++
++    let width_px = (max.0 - min.0) * em;
++    let height_px = (max.1 - min.1) * em;
++    let scale_factor = window.scale_factor();
++    let snap = |value: f32| (value * scale_factor).round() / scale_factor;
++    let snap_thickness = |value: f32| (value * scale_factor).round().max(1.0) / scale_factor;
++
++    if width_px * scale_factor <= HAIRLINE_MAX_DEVICE_PX
++        && height_px >= HAIRLINE_MIN_ASPECT * width_px
++    {
++        return Some(Bounds {
++            origin: point(
++                px(snap(origin_x_px + min.0 * em)),
++                px(origin_y_px + min.1 * em),
++            ),
++            size: size(px(snap_thickness(width_px)), px(height_px)),
++        });
++    }
++    if height_px * scale_factor <= HAIRLINE_MAX_DEVICE_PX
++        && width_px >= HAIRLINE_MIN_ASPECT * height_px
++    {
++        return Some(Bounds {
++            origin: point(
++                px(origin_x_px + min.0 * em),
++                px(snap(origin_y_px + min.1 * em)),
++            ),
++            size: size(px(width_px), px(snap_thickness(height_px))),
++        });
++    }
++    None
++}
++
++fn paint_dashed_line(
++    window: &mut Window,
++    x: f32,
++    center_y: f32,
++    width: f32,
++    thickness: f32,
++    color: Hsla,
++) {
++    let dash_unit = px(thickness * 4.0);
++    let mut builder = PathBuilder::stroke(px(thickness)).dash_array(&[dash_unit, dash_unit]);
++    builder.move_to(point(px(x), px(center_y)));
++    builder.line_to(point(px(x + width), px(center_y)));
++    if let Ok(path) = builder.build() {
++        window.paint_path(path, color);
++    }
++}
++
++fn paint_glyph(
++    window: &mut Window,
++    origin_x_px: f32,
++    origin_y_px: f32,
++    em: f32,
++    x_em: f32,
++    y_em: f32,
++    glyph_scale: f32,
++    font_str: &str,
++    char_code: u32,
++    color: Hsla,
++) {
++    let Some(font_id) = FontId::parse(font_str) else {
++        return;
++    };
++    let Some(ch) = char::from_u32(char_code) else {
++        return;
++    };
++    let pen_x = origin_x_px + x_em * em;
++    let pen_y = origin_y_px + y_em * em;
++
++    // Prefer GPUI's glyph atlas: the platform text system rasterizes with the
++    // same hinting and subpixel treatment as editor text, so math glyphs stay
++    // sharp at every zoom level. Outline tessellation below remains as the
++    // fallback for system CJK/emoji faces and registration failures.
++    if let Some((gpui_font_id, glyph_id)) = atlas_glyph(window, font_id, ch) {
++        match window.paint_glyph(
++            point(px(pen_x), px(pen_y)),
++            gpui_font_id,
++            glyph_id,
++            px(glyph_scale * em),
++            color,
++        ) {
++            Ok(()) => return,
++            Err(error) => {
++                log::warn!("latex_render: atlas glyph paint failed for {ch:?}: {error}")
++            }
++        }
++    }
++
++    with_font(font_id, |font_ref| {
++        let glyph_id = font_ref.glyph_id(ch);
++        let Some(curves) = outline_cache::get_or_compute_outline(font_id, font_ref, glyph_id)
++        else {
++            return;
++        };
++        if curves.is_empty() {
++            return;
++        }
++        let upem = font_ref.units_per_em().unwrap_or(DEFAULT_UNITS_PER_EM);
++        let unit_scale = glyph_scale * em / upem;
++        paint_glyph_curves(window, pen_x, pen_y, unit_scale, &curves, color);
++    });
++}
++
++fn paint_glyph_curves(
++    window: &mut Window,
++    pen_x: f32,
++    pen_y: f32,
++    unit_scale: f32,
++    curves: &[OutlineCurve],
++    color: Hsla,
++) {
++    let mut builder = PathBuilder::fill();
++    let mut last_end: Option<(f32, f32)> = None;
++    // ab_glyph outlines are y-up with baseline at zero; flip y to GPUI's y-down.
++    let map = |p: ab_glyph::Point| (pen_x + p.x * unit_scale, pen_y - p.y * unit_scale);
++
++    for curve in curves {
++        let (start, end) = match curve {
++            OutlineCurve::Line(p0, p1) => (map(*p0), map(*p1)),
++            OutlineCurve::Quad(p0, _, p2) => (map(*p0), map(*p2)),
++            OutlineCurve::Cubic(p0, _, _, p3) => (map(*p0), map(*p3)),
++        };
++        let need_move = last_end.is_none_or(|(lx, ly)| {
++            (lx - start.0).abs() > SUBPATH_JOIN_TOLERANCE
++                || (ly - start.1).abs() > SUBPATH_JOIN_TOLERANCE
++        });
++        if need_move {
++            if last_end.is_some() {
++                builder.close();
++            }
++            builder.move_to(point(px(start.0), px(start.1)));
++        }
++        match curve {
++            OutlineCurve::Line(_, p1) => {
++                let pt = map(*p1);
++                builder.line_to(point(px(pt.0), px(pt.1)));
++            }
++            OutlineCurve::Quad(_, p1, p2) => {
++                let ctrl = map(*p1);
++                let pt = map(*p2);
++                builder.curve_to(point(px(pt.0), px(pt.1)), point(px(ctrl.0), px(ctrl.1)));
++            }
++            OutlineCurve::Cubic(_, p1, p2, p3) => {
++                let c1 = map(*p1);
++                let c2 = map(*p2);
++                let pt = map(*p3);
++                builder.cubic_bezier_to(
++                    point(px(pt.0), px(pt.1)),
++                    point(px(c1.0), px(c1.1)),
++                    point(px(c2.0), px(c2.1)),
++                );
++            }
++        }
++        last_end = Some(end);
++    }
++    if last_end.is_some() {
++        builder.close();
++    }
++    if let Ok(path) = builder.build() {
++        window.paint_path(path, color);
++    }
++}
++
++type AtlasGlyphs = RwLock<HashMap<(FontId, char), Option<(GpuiFontId, GlyphId)>>>;
++
++fn atlas_glyphs() -> &'static AtlasGlyphs {
++    static ATLAS_GLYPHS: OnceLock<AtlasGlyphs> = OnceLock::new();
++    ATLAS_GLYPHS.get_or_init(|| RwLock::new(HashMap::default()))
++}
++
++/// Resolve a ratex font + character to a GPUI font id and glyph id suitable
++/// for `Window::paint_glyph`. Glyph indices are font-internal, and GPUI loads
++/// the same TTF bytes we query through ab_glyph, so the cmap lookup is valid
++/// for both.
++fn atlas_glyph(window: &Window, font_id: FontId, ch: char) -> Option<(GpuiFontId, GlyphId)> {
++    if let Some(resolved) = atlas_glyphs().read().get(&(font_id, ch)) {
++        return *resolved;
++    }
++    let resolved = (|| {
++        let gpui_font_id = resolve_katex_font(window, font_id)?;
++        let glyph_index = with_font(font_id, |font_ref| font_ref.glyph_id(ch).0)?;
++        if glyph_index == 0 {
++            return None;
++        }
++        Some((gpui_font_id, GlyphId(glyph_index as u32)))
++    })();
++    atlas_glyphs().write().insert((font_id, ch), resolved);
++    resolved
++}
++
++fn resolved_fonts() -> &'static RwLock<HashMap<FontId, Option<GpuiFontId>>> {
++    static RESOLVED: OnceLock<RwLock<HashMap<FontId, Option<GpuiFontId>>>> = OnceLock::new();
++    RESOLVED.get_or_init(|| RwLock::new(HashMap::default()))
++}
++
++fn resolve_katex_font(window: &Window, font_id: FontId) -> Option<GpuiFontId> {
++    if let Some(resolved) = resolved_fonts().read().get(&font_id) {
++        return *resolved;
++    }
++    let resolved = (|| {
++        let face = KATEX_FACES.iter().find(|face| face.id == font_id)?;
++        if !register_katex_fonts(window) {
++            return None;
++        }
++        let mut font = gpui::font(face.family);
++        font.weight = face.weight;
++        font.style = face.style;
++        let text_system = window.text_system();
++        let candidate = text_system.resolve_font(&font);
++        // `resolve_font` silently substitutes the default font stack when the
++        // family is missing; painting with another face's glyph indices would
++        // draw garbage, so verify the id maps back to the family we asked for.
++        let family_matches = text_system
++            .get_font_for_id(candidate)
++            .is_some_and(|resolved| resolved.family == face.family);
++        family_matches.then_some(candidate)
++    })();
++    resolved_fonts().write().insert(font_id, resolved);
++    resolved
++}
++
++fn register_katex_fonts(window: &Window) -> bool {
++    static REGISTERED: OnceLock<bool> = OnceLock::new();
++    *REGISTERED.get_or_init(|| {
++        let fonts: Vec<Cow<'static, [u8]>> = KATEX_FACES
++            .iter()
++            .filter_map(|face| {
++                let bytes = ratex_katex_fonts::ttf_bytes(face.filename)?;
++                Some(patched_font_bytes(face, bytes))
++            })
++            .collect();
++        if fonts.len() != KATEX_FACES.len() {
++            log::error!("latex_render: embedded KaTeX font files are missing");
++            return false;
++        }
++        match window.text_system().add_fonts(fonts) {
++            Ok(()) => true,
++            Err(error) => {
++                log::error!("latex_render: failed to register KaTeX fonts: {error}");
++                false
++            }
++        }
++    })
++}
++
++/// KaTeX TTFs ship with no style bits set: `fsSelection` is REGULAR and
++/// `head.macStyle` is zero on every face, italic ones included. Font databases
++/// therefore can't tell Main-Regular from Main-Italic (both "Normal, 400") and
++/// family matching degrades to registration order; rasterizing one face with
++/// glyph indices computed from another draws shifted glyphs (`=` becomes `@`).
++/// Patch each face's real style into the bytes before registering.
++fn patched_font_bytes(face: &KatexFace, bytes: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
++    let italic = face.style == FontStyle::Italic;
++    let bold = face.weight == FontWeight::BOLD;
++    if !italic && !bold {
++        return bytes;
++    }
++    match apply_style_bits(&bytes, italic, bold) {
++        Some(patched) => Cow::Owned(patched),
++        None => {
++            log::warn!(
++                "latex_render: could not patch style bits for {}",
++                face.filename
++            );
++            bytes
++        }
++    }
++}
++
++fn apply_style_bits(bytes: &[u8], italic: bool, bold: bool) -> Option<Vec<u8>> {
++    let mut data = bytes.to_vec();
++    let num_tables = u16::from_be_bytes([*data.get(4)?, *data.get(5)?]) as usize;
++    let mut fs_selection_at = None;
++    let mut mac_style_at = None;
++    for i in 0..num_tables {
++        let record = 12 + i * 16;
++        let tag = data.get(record..record + 4)?;
++        let table_offset =
++            u32::from_be_bytes(data.get(record + 8..record + 12)?.try_into().ok()?) as usize;
++        match tag {
++            // OS/2 `fsSelection` lives at byte 62 of the table in every version.
++            b"OS/2" => fs_selection_at = Some(table_offset + 62),
++            // `macStyle` lives at byte 44 of `head`.
++            b"head" => mac_style_at = Some(table_offset + 44),
++            _ => {}
++        }
++    }
++
++    fn patch_u16(data: &mut [u8], at: usize, set: u16, clear: u16) -> Option<()> {
++        let raw: [u8; 2] = data.get(at..at + 2)?.try_into().ok()?;
++        let value = (u16::from_be_bytes(raw) & !clear) | set;
++        data.get_mut(at..at + 2)?
++            .copy_from_slice(&value.to_be_bytes());
++        Some(())
++    }
++
++    // fsSelection: bit 0 = ITALIC, bit 5 = BOLD, bit 6 = REGULAR (exclusive
++    // with the other two, so clear it).
++    let fs_bits = (italic as u16) | ((bold as u16) << 5);
++    patch_u16(&mut data, fs_selection_at?, fs_bits, 1 << 6)?;
++    // macStyle: bit 0 = bold, bit 1 = italic.
++    let mac_bits = (bold as u16) | ((italic as u16) << 1);
++    patch_u16(&mut data, mac_style_at?, mac_bits, 0)?;
++    Some(data)
++}
++
++struct FontEntry {
++    font_ref: FontRef<'static>,
++}
++
++fn cache() -> &'static RwLock<HashMap<FontId, FontEntry>> {
++    static FONT_CACHE: OnceLock<RwLock<HashMap<FontId, FontEntry>>> = OnceLock::new();
++    FONT_CACHE.get_or_init(|| RwLock::new(HashMap::default()))
++}
++
++fn with_font<R>(font_id: FontId, f: impl FnOnce(&FontRef<'_>) -> R) -> Option<R> {
++    {
++        let r = cache().read();
++        if let Some(entry) = r.get(&font_id) {
++            return Some(f(&entry.font_ref));
++        }
++    }
++    let bytes = load_font_bytes(font_id)?;
++    // Box::leak is intentional: KaTeX fonts are loaded once per process and
++    // used for the program's lifetime.
++    let static_bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
++    let font_ref = FontRef::try_from_slice(static_bytes).ok()?;
++    {
++        let mut w = cache().write();
++        w.entry(font_id).or_insert(FontEntry { font_ref });
++    }
++    let r = cache().read();
++    let entry = r.get(&font_id)?;
++    Some(f(&entry.font_ref))
++}
++
++fn load_font_bytes(font_id: FontId) -> Option<Vec<u8>> {
++    // ratex-font-loader doesn't expose a "load this font_id" helper; we synthesize
++    // a one-item DisplayList that uses the target font and let it do the routing
++    // (embedded KaTeX fonts vs system CJK/emoji).
++    let probe = DisplayItem::GlyphPath {
++        x: 0.0,
++        y: 0.0,
++        scale: 1.0,
++        font: font_id.as_str().to_string(),
++        char_code: 0x41,
++        color: RatexColor::BLACK,
++    };
++    let set = ratex_font_loader::load_fonts_for_items("", std::slice::from_ref(&probe)).ok()?;
++    set.get(&font_id).map(|bytes| bytes.to_vec())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn sanitize_reverses_prettier_underscore_escape() {
++        assert_eq!(
++            sanitize_source(r"x\_{1,2} = \frac{-b}{2a} \tag{1}"),
++            r"x_{1,2} = \frac{-b}{2a} \tag{1}"
++        );
++    }
++
++    #[test]
++    fn sanitize_borrows_when_nothing_to_rewrite() {
++        // The per-frame lookup must not allocate a key.
++        assert!(matches!(
++            sanitize_source("  x^2 + y^2 = z^2  "),
++            Cow::Borrowed("x^2 + y^2 = z^2")
++        ));
++    }
++
++    fn insert_for_test(cache: &mut FormulaCache, source: &str, state: CacheState) {
++        let clock = cache.tick();
++        cache.entries(false).insert(
++            source.to_string(),
++            CacheEntry {
++                state,
++                last_used: clock,
++            },
++        );
++    }
++
++    fn failed_entry() -> CacheState {
++        CacheState::Ready(Err(Arc::new("unused".to_string())))
++    }
++
++    #[test]
++    fn cache_evicts_the_least_recently_used_entries() {
++        let mut cache = FormulaCache::default();
++        for index in 0..=MAX_CACHE_ENTRIES {
++            insert_for_test(&mut cache, &format!("x^{index}"), failed_entry());
++        }
++        cache.evict_if_needed();
++
++        assert!(cache.inline.len() < MAX_CACHE_ENTRIES);
++        assert!(
++            !cache.inline.contains_key("x^0"),
++            "the oldest entry should be gone"
++        );
++        assert!(
++            cache.inline.contains_key(&format!("x^{MAX_CACHE_ENTRIES}")),
++            "the newest entry should survive"
++        );
++    }
++
++    #[test]
++    fn cache_keeps_pending_entries_through_eviction() {
++        let mut cache = FormulaCache::default();
++        insert_for_test(&mut cache, "pending", CacheState::Pending);
++        for index in 0..=MAX_CACHE_ENTRIES {
++            insert_for_test(&mut cache, &format!("x^{index}"), failed_entry());
++        }
++        cache.evict_if_needed();
++
++        assert!(cache.inline.contains_key("pending"));
++    }
++
++    #[test]
++    fn cache_separates_inline_and_display_layouts() {
++        let mut cache = FormulaCache::default();
++        insert_for_test(&mut cache, r"\sum_{i=0}^n i", failed_entry());
++        assert!(cache.entries(false).contains_key(r"\sum_{i=0}^n i"));
++        assert!(!cache.entries(true).contains_key(r"\sum_{i=0}^n i"));
++    }
++
++    #[test]
++    fn parse_and_layout_simple() {
++        let result = parse_and_layout("x^2", true);
++        assert!(result.is_ok(), "{:?}", result.err());
++    }
++
++    #[test]
++    fn parse_and_layout_fraction() {
++        let result = parse_and_layout(r"\frac{a}{b}", true);
++        assert!(result.is_ok(), "{:?}", result.err());
++    }
++
++    #[test]
++    fn parse_and_layout_chemistry_preserved() {
++        let result = parse_and_layout(r"\ce{H2SO4 + 2NaOH -> Na2SO4 + 2H2O}", true);
++        assert!(result.is_ok(), "{:?}", result.err());
++    }
++
++    #[test]
++    fn parse_and_layout_tag_preserved() {
++        let result = parse_and_layout(r"\tag{1} x_1 + x_2 = y", true);
++        assert!(result.is_ok(), "{:?}", result.err());
++    }
++
++    #[test]
++    fn style_bit_patch_keeps_font_parseable_and_glyphs_stable() {
++        let bytes = ratex_katex_fonts::ttf_bytes("KaTeX_Main-Italic.ttf")
++            .expect("embedded Main-Italic available");
++        let patched = apply_style_bits(&bytes, true, false).expect("patch applies");
++        assert_ne!(bytes.as_ref(), patched.as_slice());
++
++        let original = FontRef::try_from_slice(&bytes).expect("original parses");
++        let patched_font = FontRef::try_from_slice(&patched).expect("patched parses");
++        for ch in ['=', 'x', '4', 'a'] {
++            assert_eq!(
++                original.glyph_id(ch),
++                patched_font.glyph_id(ch),
++                "glyph id changed for {ch:?}"
++            );
++        }
++    }
++
++    #[test]
++    fn style_bit_patch_disambiguates_faces_for_font_databases() {
++        // KaTeX faces all ship with REGULAR style bits; fontdb (via ttf-parser)
++        // must see the patched style or family matching stays order-dependent
++        // and glyphs render shifted (`=` as `@`).
++        for face in KATEX_FACES {
++            let bytes = ratex_katex_fonts::ttf_bytes(face.filename).expect("face embedded");
++            let registered = patched_font_bytes(face, bytes);
++            let parsed = ttf_parser::Face::parse(&registered, 0).expect("face parses");
++            assert_eq!(
++                parsed.is_italic(),
++                face.style == FontStyle::Italic,
++                "italic bit wrong for {}",
++                face.filename
++            );
++            assert_eq!(
++                parsed.is_bold(),
++                face.weight == FontWeight::BOLD,
++                "bold bit wrong for {}",
++                face.filename
++            );
++        }
++    }
++
++    #[test]
++    fn norm_delimiter_bars_detected_as_hairline_strips() {
++        // `\left\| ... \right\|` extensible bars are ~0.04em-wide filled path
++        // subpaths. They must be classified as hairline strips so they paint as
++        // snapped quads; tessellated they antialias into near-invisibility at
++        // body sizes, depending on where the formula lands on the pixel grid.
++        let result = parse_and_layout(r"\left\| \frac{\partial f}{\partial x} \right\|_2", true)
++            .expect("layout");
++        let bar_paths = result
++            .display_list
++            .items
++            .iter()
++            .filter(|item| matches!(item, DisplayItem::Path { fill: true, .. }))
++            .count();
++        assert_eq!(bar_paths, 2, "expected one path per delimiter");
++    }
++
++    #[test]
++    fn loads_katex_main_regular() {
++        let bytes = load_font_bytes(FontId::MainRegular);
++        assert!(
++            bytes.is_some(),
++            "embed-fonts feature should make Main-Regular available"
++        );
++    }
++}
+diff --git a/crates/markdown/Cargo.toml b/crates/markdown/Cargo.toml
+index e6f258c..f67477b 100644
+--- a/crates/markdown/Cargo.toml
++++ b/crates/markdown/Cargo.toml
+@@ -25,6 +25,7 @@ collections.workspace = true
+ gpui.workspace = true
+ html5ever.workspace = true
+ language.workspace = true
++latex_render.workspace = true
+ linkify.workspace = true
+ log.workspace = true
+ markup5ever_rcdom.workspace = true
+diff --git a/crates/markdown/src/markdown.rs b/crates/markdown/src/markdown.rs
+index 599dc1e..97d117a 100644
+--- a/crates/markdown/src/markdown.rs
++++ b/crates/markdown/src/markdown.rs
+@@ -9,6 +9,7 @@ use gpui::EdgesRefinement;
+ use gpui::HitboxBehavior;
+ use gpui::UnderlineStyle;
+ use language::LanguageName;
++use latex_render::{LatexRenderer, MathPlacement, latex_formula_element};
+ 
+ use log::Level;
+ use mermaid::{
+@@ -511,6 +512,7 @@ pub struct Markdown {
+     fallback_code_block_language: Option<LanguageName>,
+     options: MarkdownOptions,
+     mermaid_state: MermaidState,
++    latex_renderer: Option<Arc<LatexRenderer>>,
+     _mermaid_theme_subscription: Option<Subscription>,
+     /// Per-diagram view state (current tab, zoom, scroll position, and pending
+     /// debounced re-raster) keyed by source offset. Distinct from
+@@ -533,6 +535,7 @@ pub struct MarkdownOptions {
+     pub parse_links_only: bool,
+     pub parse_html: bool,
+     pub render_mermaid_diagrams: bool,
++    pub render_math: bool,
+     pub parse_heading_slugs: bool,
+     pub render_metadata_blocks: bool,
+     /// Defers parsing until the first [`MarkdownElement`] layout or [`Markdown::ensure_parsed`].
+@@ -705,6 +708,14 @@ impl Markdown {
+     ) -> Self {
+         let focus_handle = cx.focus_handle();
+ 
++        // The renderer owns a task and a channel that views without math never use.
++        let latex_renderer = options.render_math.then(|| {
++            Arc::new(LatexRenderer::for_view(
++                cx.background_executor().clone(),
++                cx,
++            ))
++        });
++
+         let theme_subscription = if options.render_mermaid_diagrams {
+             Some(
+                 cx.observe_global::<theme::GlobalTheme>(|this: &mut Self, cx| {
+@@ -732,6 +743,7 @@ impl Markdown {
+             fallback_code_block_language,
+             options,
+             mermaid_state: MermaidState::default(),
++            latex_renderer,
+             _mermaid_theme_subscription: theme_subscription,
+             mermaid_views: HashMap::default(),
+             copied_code_blocks: HashSet::default(),
+@@ -1997,6 +2009,80 @@ impl MarkdownElement {
+         self
+     }
+ 
++    fn push_markdown_math(
++        &self,
++        builder: &mut MarkdownElementBuilder,
++        range: Range<usize>,
++        content: &SharedString,
++        display: bool,
++        latex_renderer: &Arc<LatexRenderer>,
++        window: &Window,
++    ) {
++        // Display math gets a modest visual size bump (KaTeX uses ~1.21x via CSS).
++        // RaTeX's MathStyle::Display already handles limits/spacing; this multiplier
++        // only affects the visible em size.
++        const DISPLAY_FONT_SCALE: f32 = 1.2;
++        // Width reservation per glyph while a formula is still parsing. Keeps the
++        // surrounding text from shifting when the placeholder is swapped out.
++        const PLACEHOLDER_EM_PER_CHAR: f32 = 0.5;
++
++        let text_style = builder.text_style();
++        let rem_size = window.rem_size();
++        let base_font_size = text_style.font_size.to_pixels(rem_size);
++        let render_font_size = if display {
++            base_font_size * DISPLAY_FONT_SCALE
++        } else {
++            base_font_size
++        };
++
++        let math_element: AnyElement = match latex_renderer.render(content.as_ref(), display) {
++            Some(Ok(formula)) => {
++                // The element resolves font size, line height, baseline, and
++                // color from the inherited text style during its own layout
++                // and paint, the same way sibling text elements do.
++                let (placement, font_scale) = if display {
++                    (MathPlacement::Display, DISPLAY_FONT_SCALE)
++                } else {
++                    (MathPlacement::Inline, 1.0)
++                };
++                latex_formula_element(formula, placement, font_scale).into_any_element()
++            }
++            Some(Err(error)) => div()
++                .child(format!("Math error: {error}"))
++                .text_color(gpui::red())
++                .into_any_element(),
++            None => {
++                let placeholder_width =
++                    render_font_size * (content.chars().count() as f32) * PLACEHOLDER_EM_PER_CHAR;
++                div()
++                    .w(placeholder_width)
++                    .h(render_font_size)
++                    .into_any_element()
++            }
++        };
++
++        if display {
++            // Display math owns its own line: a centered block child of the paragraph's
++            // text runs. Avoid mutating the paragraph div so surrounding text wraps
++            // normally.
++            let block = div()
++                .flex()
++                .flex_row()
++                .justify_center()
++                .w_full()
++                .my_2()
++                .child(math_element)
++                .into_any_element();
++            builder.push_sourced_block_element(range, block);
++        } else {
++            // Flex treats an item's bottom as its baseline, and the renderer puts
++            // the formula baseline there.
++            builder.use_flex_line_breaks();
++            builder.modify_current_div(|el| el.flex().flex_row().flex_wrap().items_baseline());
++            builder.push_sourced_element(range, math_element);
++        }
++    }
++
+     fn push_markdown_code_span(
+         &self,
+         builder: &mut MarkdownElementBuilder,
+@@ -2740,7 +2826,14 @@ impl Element for MarkdownElement {
+             }
+         };
+ 
+-        let (parsed_markdown, images, active_root_block, render_mermaid_diagrams, mermaid_state) = {
++        let (
++            parsed_markdown,
++            images,
++            active_root_block,
++            render_mermaid_diagrams,
++            mermaid_state,
++            latex_renderer,
++        ) = {
+             let markdown = self.markdown.read(cx);
+             (
+                 markdown.parsed_markdown.clone(),
+@@ -2748,6 +2841,7 @@ impl Element for MarkdownElement {
+                 markdown.active_root_block,
+                 markdown.options.render_mermaid_diagrams,
+                 markdown.mermaid_state.clone(),
++                markdown.latex_renderer.clone(),
+             )
+         };
+         let mut builder = MarkdownElementBuilder::new(
+@@ -3505,6 +3599,22 @@ impl Element for MarkdownElement {
+                     builder.push_text(&format!("[{label}]"), range.clone());
+                     builder.pop_text_style();
+                 }
++                MarkdownEvent::Math { display, content } => {
++                    if let Some(latex_renderer) = &latex_renderer {
++                        self.push_markdown_math(
++                            &mut builder,
++                            range.clone(),
++                            content,
++                            *display,
++                            latex_renderer,
++                            window,
++                        );
++                    } else {
++                        let delimiter = if *display { "$$" } else { "$" };
++                        builder
++                            .push_text(&format!("{delimiter}{content}{delimiter}"), range.clone());
++                    }
++                }
+             }
+         }
+         if self.style.code_block_overflow_x_scroll {
+@@ -4127,6 +4237,7 @@ impl MarkdownElementBuilder {
+             .table
+             .in_cell
+             .then(|| self.table.current_cell_alignment());
++        self.use_flex_line_breaks();
+         self.modify_current_div(|el| {
+             let el = el.flex().flex_row().flex_wrap();
+             // Table cells center their content vertically and apply column alignment via a
+@@ -4151,10 +4262,16 @@ impl MarkdownElementBuilder {
+                 }
+             }
+         });
+-        self.div_stack.last_mut().unwrap().line_break_mode = LineBreakMode::FlexWrap;
+         self.append_child(child.into_any_element());
+     }
+ 
++    /// Flex-wrap needs spacer children for line breaks, not newlines in a run.
++    fn use_flex_line_breaks(&mut self) {
++        if let Some(entry) = self.div_stack.last_mut() {
++            entry.line_break_mode = LineBreakMode::FlexWrap;
++        }
++    }
++
+     fn push_line_break(&mut self, source_range: Range<usize>) {
+         if self.uses_flex_line_breaks() {
+             self.modify_current_div(|el| el.child(div().w_full().h_0()));
+@@ -4237,6 +4354,23 @@ impl MarkdownElementBuilder {
+         );
+     }
+ 
++    fn push_sourced_block_element(
++        &mut self,
++        source_range: Range<usize>,
++        element: impl Into<AnyElement>,
++    ) {
++        self.flush_text();
++        let anchor = self.render_source_anchor(source_range);
++        self.append_child(
++            div()
++                .relative()
++                .w_full()
++                .child(anchor)
++                .child(element.into())
++                .into_any_element(),
++        );
++    }
++
+     fn push_list(&mut self, bullet_index: Option<u64>) {
+         self.list_stack.push(ListStackEntry { bullet_index });
+     }
+@@ -4457,18 +4591,39 @@ impl MarkdownElementBuilder {
+     }
+ 
+     fn flush_text(&mut self) {
+-        let text_align = self.text_style().text_align;
+         let line = mem::take(&mut self.pending_line);
+         if line.text.is_empty() {
+             return;
+         }
++        // Flex breaks lines between items, so a whole run was unbreakable and
++        // text after a formula dropped to the next line instead of flowing.
++        if self.uses_flex_line_breaks() {
++            let chunks = word_chunks(&line.text);
++            let last_chunk = chunks.len().saturating_sub(1);
++            for (index, chunk) in chunks.into_iter().enumerate() {
++                let chunk_line = slice_pending_line(&line, chunk);
++                let source_end = (index < last_chunk)
++                    .then(|| interpolated_source_end(&chunk_line))
++                    .flatten();
++                self.emit_line(chunk_line, source_end);
++            }
++        } else {
++            self.emit_line(line, None);
++        }
++    }
+ 
++    fn emit_line(&mut self, line: PendingLine, source_end: Option<usize>) {
++        if line.text.is_empty() {
++            return;
++        }
++        let text_align = self.text_style().text_align;
++        let source_end = source_end.unwrap_or(self.current_source_index);
+         let highlights = line
+             .source_mappings
+             .first()
+             .map(|first_mapping| {
+                 self.highlights
+-                    .highlights_for_line(first_mapping.source_index..self.current_source_index)
++                    .highlights_for_line(first_mapping.source_index..source_end)
+             })
+             .unwrap_or_default();
+         let text = StyledText::new(line.text).with_runs(line.runs);
+@@ -4476,7 +4631,7 @@ impl MarkdownElementBuilder {
+             layout: text.layout().clone(),
+             visible_bounds: Cell::new(None),
+             source_mappings: line.source_mappings,
+-            source_end: self.current_source_index,
++            source_end,
+             language: self
+                 .code_block_stack
+                 .last()
+@@ -4944,6 +5099,87 @@ struct SourceMapping {
+     source_index: usize,
+ }
+ 
++fn word_chunks(text: &str) -> Vec<Range<usize>> {
++    let bytes = text.as_bytes();
++    let mut chunks = Vec::new();
++    let mut start = 0;
++    let mut index = 0;
++    // ASCII spaces never sit inside a multi-byte character.
++    while index < bytes.len() {
++        while index < bytes.len() && bytes[index] != b' ' {
++            index += 1;
++        }
++        while index < bytes.len() && bytes[index] == b' ' {
++            index += 1;
++        }
++        chunks.push(start..index);
++        start = index;
++    }
++    chunks
++}
++
++fn interpolated_source_end(line: &PendingLine) -> Option<usize> {
++    line.source_mappings
++        .last()
++        .map(|last| last.source_index + (line.text.len() - last.rendered_index))
++}
++
++fn slice_pending_line(line: &PendingLine, chunk: Range<usize>) -> PendingLine {
++    let mut source_mappings = Vec::new();
++    if let Some(source_index) = source_index_for_rendered(&line.source_mappings, chunk.start) {
++        source_mappings.push(SourceMapping {
++            rendered_index: 0,
++            source_index,
++        });
++    }
++    source_mappings.extend(
++        line.source_mappings
++            .iter()
++            .filter(|mapping| {
++                mapping.rendered_index > chunk.start && mapping.rendered_index < chunk.end
++            })
++            .map(|mapping| SourceMapping {
++                rendered_index: mapping.rendered_index - chunk.start,
++                source_index: mapping.source_index,
++            }),
++    );
++
++    let code_chips = line
++        .code_chips
++        .iter()
++        .filter_map(|(range, color)| {
++            let start = range.start.max(chunk.start);
++            let end = range.end.min(chunk.end);
++            (start < end).then(|| (start - chunk.start..end - chunk.start, *color))
++        })
++        .collect();
++
++    PendingLine {
++        text: line.text[chunk.clone()].to_string(),
++        runs: slice_runs(&line.runs, chunk),
++        source_mappings,
++        code_chips,
++    }
++}
++
++fn slice_runs(runs: &[TextRun], range: Range<usize>) -> Vec<TextRun> {
++    let mut sliced = Vec::new();
++    let mut offset = 0;
++    for run in runs {
++        let run_start = offset;
++        offset += run.len;
++        let start = run_start.max(range.start);
++        let end = offset.min(range.end);
++        if start >= end {
++            continue;
++        }
++        let mut piece = run.clone();
++        piece.len = end - start;
++        sliced.push(piece);
++    }
++    sliced
++}
++
+ fn source_range_for_rendered(
+     mappings: &[SourceMapping],
+     rendered: &Range<usize>,
+@@ -6227,6 +6463,76 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn word_chunks_keep_trailing_spaces_with_their_word() {
++        let text = "  a bb  ccc";
++        let chunks = word_chunks(text);
++        let pieces: Vec<&str> = chunks.iter().map(|range| &text[range.clone()]).collect();
++        assert_eq!(pieces, vec!["  ", "a ", "bb  ", "ccc"]);
++        assert_eq!(pieces.concat(), text);
++    }
++
++    #[gpui::test]
++    fn test_flex_paragraph_splits_text_into_words(cx: &mut TestAppContext) {
++        // A long run in a flex paragraph drops to the next line whole.
++        let image = test_image(cx);
++        let rendered = render_markdown_with_image_resolver(
++            "![alt](https://example.com/a.png) and thus there exists a prefix-free code",
++            MarkdownOptions::default(),
++            move |_, _| Some(ImageSource::Render(image.clone())),
++            cx,
++        );
++        let words: Vec<_> = rendered
++            .lines
++            .iter()
++            .map(|line| line.layout.wrapped_text())
++            .collect();
++        assert!(words.len() > 4, "expected a child per word, got {words:?}");
++        assert_eq!(
++            words.concat(),
++            " and thus there exists a prefix-free code",
++            "splitting must not drop or reorder text"
++        );
++    }
++
++    #[gpui::test]
++    fn test_flex_paragraph_splits_text_before_image(cx: &mut TestAppContext) {
++        let image = test_image(cx);
++        let rendered = render_markdown_with_image_resolver(
++            "and thus there exists a prefix-free code ![alt](https://example.com/a.png)",
++            MarkdownOptions::default(),
++            move |_, _| Some(ImageSource::Render(image.clone())),
++            cx,
++        );
++        let words: Vec<_> = rendered
++            .lines
++            .iter()
++            .map(|line| line.layout.wrapped_text())
++            .collect();
++        assert!(words.len() > 4, "expected a child per word, got {words:?}");
++        assert_eq!(words.concat(), "and thus there exists a prefix-free code ");
++    }
++
++    #[gpui::test]
++    fn test_flex_paragraph_splits_text_before_inline_math(cx: &mut TestAppContext) {
++        let rendered = render_markdown_with_options(
++            "a push adds an offset $b$ to the turn",
++            None,
++            MarkdownOptions {
++                render_math: true,
++                ..Default::default()
++            },
++            cx,
++        );
++        let words: Vec<_> = rendered
++            .lines
++            .iter()
++            .map(|line| line.layout.wrapped_text())
++            .collect();
++        assert!(words.len() > 4, "expected a child per word, got {words:?}");
++        assert_eq!(words.concat(), "a push adds an offset \u{200B} to the turn");
++    }
++
+     #[gpui::test]
+     fn test_break_between_images_does_not_inject_leading_space(cx: &mut TestAppContext) {
+         let image = test_image(cx);
+diff --git a/crates/markdown/src/parser.rs b/crates/markdown/src/parser.rs
+index 07e7541..5ded90b 100644
+--- a/crates/markdown/src/parser.rs
++++ b/crates/markdown/src/parser.rs
+@@ -20,7 +20,8 @@ pub const PARSE_OPTIONS: Options = Options::ENABLE_TABLES
+     .union(Options::ENABLE_OLD_FOOTNOTES)
+     .union(Options::ENABLE_GFM)
+     .union(Options::ENABLE_SUPERSCRIPT)
+-    .union(Options::ENABLE_SUBSCRIPT);
++    .union(Options::ENABLE_SUBSCRIPT)
++    .union(Options::ENABLE_MATH);
+ 
+ #[derive(Default)]
+ struct ParseState {
+@@ -232,6 +233,238 @@ fn is_br_tag(html: &str) -> bool {
+         .is_some_and(|name| name.eq_ignore_ascii_case("br"))
+ }
+ 
++/// Math is inline to pulldown-cmark, so a block-level line inside a `$$` span
++/// ends the paragraph and drops the formula. Rewrites are byte-for-byte, which
++/// keeps the ranges pulldown-cmark reports valid against the original source.
++fn normalize_math_for_parsing(text: &str) -> Option<String> {
++    if !text.contains('$') {
++        return None;
++    }
++    let bytes = text.as_bytes();
++    let mut flattened: Option<Vec<u8>> = None;
++    let mut open_fence: Option<(u8, usize)> = None;
++    let mut padding_swaps = Vec::new();
++    let mut line_start = 0;
++    while line_start < bytes.len() {
++        let line_end = line_end_at(bytes, line_start);
++        let indent = indent_width(&bytes[line_start..line_end]);
++        let line = &bytes[line_start + indent..line_end];
++        // Four spaces in is an indented code block.
++        let is_block_start = indent <= 3;
++
++        if let Some((fence_char, fence_len)) = open_fence {
++            if is_block_start && closes_fence(line, fence_char, fence_len) {
++                open_fence = None;
++            }
++        } else if is_block_start && let Some(fence) = opening_fence(line) {
++            open_fence = Some(fence);
++        } else if is_block_start && line.starts_with(b"$$") {
++            if let Some(close_end) = find_display_math_close(bytes, line_start + indent + 2) {
++                let span = line_start + indent..close_end;
++                if bytes[span.clone()].contains(&b'\n')
++                    && !contains_unescaped_percent(&bytes[span.clone()])
++                {
++                    let target = flattened.get_or_insert_with(|| bytes.to_vec());
++                    for byte in &mut target[span] {
++                        if *byte == b'\n' || *byte == b'\r' {
++                            *byte = b' ';
++                        }
++                    }
++                }
++                line_start = line_end_at(bytes, close_end) + 1;
++                continue;
++            }
++            inline_math_padding_swaps(bytes, line_start..line_end, &mut padding_swaps);
++        } else {
++            inline_math_padding_swaps(bytes, line_start..line_end, &mut padding_swaps);
++        }
++        line_start = line_end + 1;
++    }
++
++    if !padding_swaps.is_empty() {
++        let target = flattened.get_or_insert_with(|| bytes.to_vec());
++        for pair_start in padding_swaps {
++            target.swap(pair_start, pair_start + 1);
++        }
++    }
++
++    let flattened = flattened?;
++    match String::from_utf8(flattened) {
++        Ok(flattened) => Some(flattened),
++        Err(error) => {
++            // Unreachable: only ASCII was rewritten, and only into ASCII.
++            log::error!("markdown: display math flattening broke UTF-8: {error}");
++            None
++        }
++    }
++}
++
++fn line_end_at(bytes: &[u8], from: usize) -> usize {
++    bytes[from..]
++        .iter()
++        .position(|byte| *byte == b'\n')
++        .map_or(bytes.len(), |index| from + index)
++}
++
++fn indent_width(line: &[u8]) -> usize {
++    line.iter().take_while(|byte| **byte == b' ').count()
++}
++
++fn opening_fence(line: &[u8]) -> Option<(u8, usize)> {
++    let fence_char = *line.first()?;
++    if fence_char != b'`' && fence_char != b'~' {
++        return None;
++    }
++    let fence_len = line.iter().take_while(|byte| **byte == fence_char).count();
++    if fence_len < 3 {
++        return None;
++    }
++    // A backtick info string may not itself contain a backtick.
++    if fence_char == b'`' && line[fence_len..].contains(&b'`') {
++        return None;
++    }
++    Some((fence_char, fence_len))
++}
++
++fn closes_fence(line: &[u8], fence_char: u8, fence_len: usize) -> bool {
++    let run = line.iter().take_while(|byte| **byte == fence_char).count();
++    run >= fence_len && line[run..].iter().all(u8::is_ascii_whitespace)
++}
++
++/// Bails on an intervening code fence, so a fenced `$$` cannot close a span.
++fn find_display_math_close(bytes: &[u8], search_start: usize) -> Option<usize> {
++    let mut line_start = search_start;
++    let mut cursor = search_start;
++    loop {
++        let line_end = line_end_at(bytes, line_start);
++        if line_start > search_start {
++            let indent = indent_width(&bytes[line_start..line_end]);
++            if indent <= 3 && opening_fence(&bytes[line_start + indent..line_end]).is_some() {
++                return None;
++            }
++        }
++        while cursor + 1 < line_end {
++            if bytes[cursor] == b'$' && bytes[cursor + 1] == b'$' && !is_escaped(bytes, cursor) {
++                return Some(cursor + 2);
++            }
++            cursor += 1;
++        }
++        if line_end >= bytes.len() {
++            return None;
++        }
++        line_start = line_end + 1;
++        cursor = line_start;
++    }
++}
++
++/// A LaTeX comment runs to end of line, so joining lines would comment out the
++/// rest of the formula.
++fn contains_unescaped_percent(span: &[u8]) -> bool {
++    span.iter()
++        .enumerate()
++        .any(|(index, byte)| *byte == b'%' && !is_escaped(span, index))
++}
++
++/// LaTeX's `\\` row separator leaves an even count, so it escapes nothing.
++fn is_escaped(bytes: &[u8], index: usize) -> bool {
++    let mut backslashes = 0;
++    let mut cursor = index;
++    while cursor > 0 && bytes[cursor - 1] == b'\\' {
++        backslashes += 1;
++        cursor -= 1;
++    }
++    backslashes % 2 == 1
++}
++
++/// pulldown-cmark rejects padded inline math, so `$ \geq 0$` rendered as text.
++/// Moving the padding outside the delimiters is byte-for-byte.
++fn inline_math_padding_swaps(bytes: &[u8], line: Range<usize>, swaps: &mut Vec<usize>) {
++    let mut index = line.start;
++    while index < line.end {
++        match bytes[index] {
++            b'`' => index = skip_code_span(bytes, index, line.end),
++            b'$' if !is_escaped(bytes, index) => {
++                if bytes.get(index + 1) == Some(&b'$') {
++                    index += 2;
++                    continue;
++                }
++                let content_start = index + 1;
++                match inline_math_close(bytes, content_start, line.end) {
++                    Some(close) => {
++                        if looks_like_formula(&bytes[content_start..close]) {
++                            if bytes[content_start] == b' ' {
++                                swaps.push(index);
++                            }
++                            if bytes[close - 1] == b' ' {
++                                swaps.push(close - 1);
++                            }
++                        }
++                        index = close + 1;
++                    }
++                    None => index += 1,
++                }
++            }
++            _ => index += 1,
++        }
++    }
++}
++
++// Tells `$C(x_i) = $` apart from prose like `$ 5 and $ 10`.
++const FORMULA_HINTS: &[u8] = br"\^_{}=+-<>()[]|/*";
++
++fn looks_like_formula(content: &[u8]) -> bool {
++    let Some(start) = content.iter().position(|byte| !byte.is_ascii_whitespace()) else {
++        return false;
++    };
++    let end = content
++        .iter()
++        .rposition(|byte| !byte.is_ascii_whitespace())
++        .unwrap_or(start);
++    let trimmed = &content[start..=end];
++    trimmed.iter().any(|byte| FORMULA_HINTS.contains(byte))
++        || !trimmed.iter().any(|byte| byte.is_ascii_whitespace())
++}
++
++/// Code spans are verbatim, so a byte moved inside one would be visible.
++fn skip_code_span(bytes: &[u8], start: usize, end: usize) -> usize {
++    let run = backtick_run(bytes, start, end);
++    let mut cursor = start + run;
++    while cursor < end {
++        if bytes[cursor] == b'`' {
++            let closing = backtick_run(bytes, cursor, end);
++            if closing == run {
++                return cursor + closing;
++            }
++            cursor += closing;
++        } else {
++            cursor += 1;
++        }
++    }
++    end
++}
++
++fn backtick_run(bytes: &[u8], start: usize, end: usize) -> usize {
++    bytes[start..end]
++        .iter()
++        .take_while(|byte| **byte == b'`')
++        .count()
++}
++
++fn inline_math_close(bytes: &[u8], content_start: usize, end: usize) -> Option<usize> {
++    let mut index = content_start;
++    while index < end {
++        if bytes[index] == b'$'
++            && !is_escaped(bytes, index)
++            && index > content_start
++            && bytes.get(index + 1) != Some(&b'$')
++        {
++            return Some(index);
++        }
++        index += 1;
++    }
++    None
++}
++
+ fn yaml_frontmatter_candidate(text: &str) -> Option<&str> {
+     let after_fence = text.strip_prefix("---")?;
+     let opening_whitespace_length = after_fence
+@@ -311,7 +544,9 @@ pub(crate) fn parse_markdown_with_options(
+         }
+     }
+     let body_start = frontmatter.last().map_or(0, |(_, range)| range.end);
+-    let parser = Parser::new_ext(&text[body_start..], PARSE_OPTIONS);
++    let body = &text[body_start..];
++    let flattened_math = normalize_math_for_parsing(body);
++    let parser = Parser::new_ext(flattened_math.as_deref().unwrap_or(body), PARSE_OPTIONS);
+     let mut link_definition_spans = parser
+         .reference_definitions()
+         .iter()
+@@ -728,7 +963,20 @@ pub(crate) fn parse_markdown_with_options(
+             pulldown_cmark::Event::TaskListMarker(checked) => {
+                 state.push_event(range, MarkdownEvent::TaskListMarker(checked))
+             }
+-            pulldown_cmark::Event::InlineMath(_) | pulldown_cmark::Event::DisplayMath(_) => {}
++            pulldown_cmark::Event::InlineMath(content) => state.push_event(
++                range,
++                MarkdownEvent::Math {
++                    display: false,
++                    content: SharedString::from(content.into_string()),
++                },
++            ),
++            pulldown_cmark::Event::DisplayMath(content) => state.push_event(
++                range,
++                MarkdownEvent::Math {
++                    display: true,
++                    content: SharedString::from(content.into_string()),
++                },
++            ),
+         }
+     }
+ 
+@@ -851,6 +1099,13 @@ pub enum MarkdownEvent {
+     Rule,
+     /// A task list marker, rendered as a checkbox in HTML. Contains a true when it is checked.
+     TaskListMarker(bool),
++    /// A LaTeX math expression. `display: true` indicates block-level (`$$...$$`) math;
++    /// `display: false` indicates inline (`$...$`) math. `content` is the formula text
++    /// with delimiters stripped (as yielded by pulldown_cmark).
++    Math {
++        display: bool,
++        content: SharedString,
++    },
+     /// Start of a root-level block (a top-level structural element like a paragraph, heading, list, etc.).
+     RootStart,
+     /// End of a root-level block. Contains the root block index.
+@@ -1042,7 +1297,7 @@ mod tests {
+     use super::*;
+ 
+     const CONDITIONAL_OPTIONS: Options = Options::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+-    const UNWANTED_OPTIONS: Options = Options::ENABLE_MATH
++    const UNWANTED_OPTIONS: Options = Options::empty()
+         .union(Options::ENABLE_DEFINITION_LIST)
+         .union(Options::ENABLE_WIKILINKS);
+ 
+@@ -2081,4 +2336,158 @@ mod tests {
+             );
+         }
+     }
++
++    fn display_math_contents(text: &str) -> Vec<String> {
++        parse_markdown_with_options(text, false, false, false)
++            .events
++            .into_iter()
++            .filter_map(|(_, event)| match event {
++                MarkdownEvent::Math {
++                    display: true,
++                    content,
++                } => Some(content.to_string()),
++                _ => None,
++            })
++            .collect()
++    }
++
++    #[test]
++    fn display_math_survives_setext_underline_lines() {
++        // A lone `=` line is a setext underline, which used to split the span.
++        let matrix_product = "\
++$$
++\\begin{pmatrix}
++a & b \\\\
++c & d
++\\end{pmatrix}
++=
++\\begin{pmatrix}
++ax + by \\\\
++cx + dy
++\\end{pmatrix}
++$$";
++        let contents = display_math_contents(matrix_product);
++        assert_eq!(contents.len(), 1, "expected one display formula");
++        assert!(contents[0].contains('='), "{:?}", contents[0]);
++        assert!(contents[0].contains("ax + by"), "{:?}", contents[0]);
++        assert!(!contents[0].contains('\n'), "{:?}", contents[0]);
++    }
++
++    #[test]
++    fn display_math_survives_thematic_break_and_blank_lines() {
++        for interior in ["---", "", "- a", "# h", "> q"] {
++            let source = format!("$$\nx = 1\n{interior}\ny = 2\n$$");
++            let contents = display_math_contents(&source);
++            assert_eq!(
++                contents.len(),
++                1,
++                "interior line {interior:?} broke the display math span"
++            );
++            assert!(contents[0].contains("y = 2"), "{:?}", contents[0]);
++        }
++    }
++
++    #[test]
++    fn display_math_ranges_still_index_the_original_source() {
++        let source = "intro\n\n$$\na\n=\nb\n$$\n\ntail\n";
++        let parsed = parse_markdown_with_options(source, false, false, false);
++        let (range, _) = parsed
++            .events
++            .iter()
++            .find(|(_, event)| matches!(event, MarkdownEvent::Math { display: true, .. }))
++            .expect("display math event");
++        assert_eq!(&source[range.clone()], "$$\na\n=\nb\n$$");
++    }
++
++    #[test]
++    fn dollar_pairs_inside_fenced_code_are_left_alone() {
++        let source = "```\n$$\na\n=\nb\n$$\n```\n";
++        assert!(normalize_math_for_parsing(source).is_none());
++        assert!(display_math_contents(source).is_empty());
++    }
++
++    #[test]
++    fn single_line_display_math_needs_no_rewrite() {
++        assert!(normalize_math_for_parsing("$$x^2 + y^2 = z^2$$\n").is_none());
++        assert!(normalize_math_for_parsing("no math here\n").is_none());
++    }
++
++    #[test]
++    fn escaped_dollars_do_not_close_a_display_span() {
++        // `\$` escapes, but `\\` is a row separator and does not.
++        let source = "$$\na \\$\\$ b\n=\nc\n$$\n";
++        let contents = display_math_contents(source);
++        assert_eq!(contents.len(), 1, "{contents:?}");
++        assert!(contents[0].contains("c"), "{:?}", contents[0]);
++    }
++
++    #[test]
++    fn latex_comments_block_the_line_join() {
++        // Joining these lines would put `= b` behind the comment.
++        assert!(normalize_math_for_parsing("$$\na % note\n= b\n$$\n").is_none());
++        // An escaped percent is a literal character, not a comment.
++        assert!(normalize_math_for_parsing("$$\n50\\% \\\\\n= x\n$$\n").is_some());
++    }
++
++    fn inline_math_contents(text: &str) -> Vec<String> {
++        parse_markdown_with_options(text, false, false, false)
++            .events
++            .into_iter()
++            .filter_map(|(_, event)| match event {
++                MarkdownEvent::Math {
++                    display: false,
++                    content,
++                } => Some(content.to_string()),
++                _ => None,
++            })
++            .collect()
++    }
++
++    #[test]
++    fn inline_math_tolerates_a_leading_space() {
++        // pulldown-cmark alone drops this span.
++        assert_eq!(
++            inline_math_contents(r"Therefore it is $ \geq 0$ and done."),
++            vec![r"\geq 0".to_string()]
++        );
++    }
++
++    #[test]
++    fn dollar_amounts_do_not_become_math() {
++        // The padding swap must not turn these into formulas.
++        assert!(inline_math_contents("it cost $ 5 and $ 10 total").is_empty());
++        assert!(inline_math_contents("it cost $5 and $10 total").is_empty());
++    }
++
++    #[test]
++    fn inline_math_padding_leaves_code_spans_alone() {
++        // Code spans are verbatim.
++        assert!(normalize_math_for_parsing("use `$ 5` here\n").is_none());
++    }
++
++    #[test]
++    fn inline_math_tolerates_a_trailing_space() {
++        assert_eq!(
++            inline_math_contents(r"Consider $C(x_i) = $ binary representation"),
++            vec!["C(x_i) =".to_string()]
++        );
++    }
++
++    #[test]
++    fn inline_math_tolerates_padding_on_both_sides() {
++        assert_eq!(
++            inline_math_contents(r"a $ \geq 0 $ b"),
++            vec![r"\geq 0".to_string()]
++        );
++    }
++
++    #[test]
++    fn all_whitespace_spans_are_left_alone() {
++        assert!(inline_math_contents("a $ $ b").is_empty());
++    }
++
++    #[test]
++    fn unterminated_display_math_is_left_alone() {
++        assert!(normalize_math_for_parsing("$$\na = b\n").is_none());
++    }
+ }
+diff --git a/crates/markdown_preview/src/markdown_preview_view.rs b/crates/markdown_preview/src/markdown_preview_view.rs
+index 48aef3c..5ef7ff8 100644
+--- a/crates/markdown_preview/src/markdown_preview_view.rs
++++ b/crates/markdown_preview/src/markdown_preview_view.rs
+@@ -396,6 +396,7 @@ impl MarkdownPreviewView {
+                     MarkdownOptions {
+                         parse_html: true,
+                         render_mermaid_diagrams: true,
++                        render_math: true,
+                         parse_heading_slugs: true,
+                         render_metadata_blocks: true,
+                         ..Default::default()
+-- 
+2.54.0 (Apple Git-157)
+

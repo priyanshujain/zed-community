@@ -1,0 +1,99 @@
+name: release
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Upstream Zed version, default latest stable
+        required: false
+      force:
+        description: Rebuild even if the version is unchanged
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency: release
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      changed: ${{ steps.check.outputs.changed }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        run: |
+          version="${{ inputs.version }}"
+          [ -n "$version" ] || version=$(gh release view -R zed-industries/zed --json tagName -q .tagName | sed 's/^v//')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.force }}" != "true" ] && [ "$version" = "$(jq -r .version release.json)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.changed == 'true'
+        uses: cachix/install-nix-action@v31
+      - if: steps.check.outputs.changed == 'true'
+        run: ./update.sh "${{ steps.check.outputs.version }}"
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: update
+          path: |
+            release.json
+            Cargo.lock
+
+  build:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: update
+      - uses: cachix/install-nix-action@v31
+      - run: git add release.json Cargo.lock && nix build .#zed-editor -L
+
+  publish:
+    needs: [update, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: update
+      - run: |
+          version="${{ needs.update.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add release.json Cargo.lock
+          git diff --cached --quiet || { git commit -m "zed $version" && git push; }
+          gh release view "v$version" >/dev/null 2>&1 ||
+            gh release create "v$version" --title "Zed $version community" --notes "Upstream: https://github.com/zed-industries/zed/releases/tag/v$version"
+
+  report:
+    needs: [update, build]
+    if: failure()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          title="Zed ${{ needs.update.outputs.version }} failed"
+          gh issue list -R "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number -q '.[0].number' | grep -q . ||
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
