@@ -1572,7 +1572,7 @@ index 599dc1e..97d117a 100644
 +                let (placement, font_scale) = if display {
 +                    (MathPlacement::Display, DISPLAY_FONT_SCALE)
 +                } else {
-+                    (MathPlacement::Inline, 1.0)
++                    (MathPlacement::Inline, 1.21)
 +                };
 +                latex_formula_element(formula, placement, font_scale).into_any_element()
 +            }
