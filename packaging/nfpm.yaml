@@ -1,0 +1,24 @@
+name: zed-community
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: ${RELEASE}
+maintainer: Priyanshu Jain <priyanshujain@users.noreply.github.com>
+description: Zed with community patches that upstream has not merged yet.
+homepage: https://github.com/priyanshujain/zed-community
+license: GPL-3.0-or-later
+conflicts:
+  - zed
+contents:
+  - src: ./zed.app
+    dst: /opt/zed-community
+    type: tree
+  - src: /opt/zed-community/bin/zed
+    dst: /usr/bin/zed
+    type: symlink
+  - src: ./zed.app/share/applications/dev.zed.Zed.desktop
+    dst: /usr/share/applications/dev.zed.Zed.desktop
+  - src: ./zed.app/share/icons/hicolor/512x512/apps/zed.png
+    dst: /usr/share/icons/hicolor/512x512/apps/zed.png
+  - src: ./zed.app/share/icons/hicolor/1024x1024/apps/zed.png
+    dst: /usr/share/icons/hicolor/1024x1024/apps/zed.png
