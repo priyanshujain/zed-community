@@ -98,7 +98,6 @@ jobs:
         with:
           workspaces: zed -> target
           key: ${{ matrix.system }}
-          cache-on-failure: true
       - name: Bundle macOS app
         if: runner.os == 'macOS'
         working-directory: zed
