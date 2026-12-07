@@ -20,7 +20,8 @@
         in
         pkgs.stdenvNoCC.mkDerivation {
           pname = "zed-editor";
-          inherit (release) version meta;
+          inherit (release) version;
+          inherit meta;
           src = pkgs.fetchurl { inherit (asset) url hash; };
           sourceRoot = ".";
           dontConfigure = true;
