@@ -58,6 +58,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - name: Apply patches
         run: |
           git clone --quiet --depth 1 --branch "v${{ needs.check.outputs.version }}" https://github.com/zed-industries/zed.git zed
