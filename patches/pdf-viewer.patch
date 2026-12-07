@@ -1,4 +1,4 @@
-From 541ab4a3c1ee7a71a8aec9b7cc50c2c48aea90fb Mon Sep 17 00:00:00 2001
+From f685f6c39beaba8a534ab8cfb3d0af9e03122ad3 Mon Sep 17 00:00:00 2001
 From: x <x@x>
 Date: Mon, 7 Dec 2026 12:06:30 +0530
 Subject: [PATCH] pdf viewer
@@ -18,8 +18,8 @@ Subject: [PATCH] pdf viewer
  crates/project/src/project.rs       |  13 +
  crates/zed/Cargo.toml               |   1 +
  crates/zed/src/main.rs              |   1 +
- crates/zed/src/zed.rs               |   2 +
- 15 files changed, 1620 insertions(+), 3 deletions(-)
+ crates/zed/src/zed.rs               |   3 +
+ 15 files changed, 1621 insertions(+), 3 deletions(-)
  create mode 100644 crates/pdf_viewer/Cargo.toml
  create mode 120000 crates/pdf_viewer/LICENSE-GPL
  create mode 100644 crates/pdf_viewer/src/document.rs
@@ -1844,7 +1844,7 @@ index b9eb541..0a45183 100644
          diagnostics::init(cx);
  
 diff --git a/crates/zed/src/zed.rs b/crates/zed/src/zed.rs
-index 4d13f97..0ff97a3 100644
+index 4d13f97..0aa3afb 100644
 --- a/crates/zed/src/zed.rs
 +++ b/crates/zed/src/zed.rs
 @@ -1531,6 +1531,8 @@ fn initialize_pane(
@@ -1856,6 +1856,14 @@ index 4d13f97..0ff97a3 100644
          })
      });
  }
+@@ -6308,6 +6310,7 @@ mod tests {
+                 "outline",
+                 "outline_panel",
+                 "pane",
++                "pdf_viewer",
+                 "picker",
+                 "project_bookmarks",
+                 "project_panel",
 -- 
 2.54.0 (Apple Git-157)
 
