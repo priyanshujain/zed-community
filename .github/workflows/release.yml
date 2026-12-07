@@ -52,8 +52,12 @@ jobs:
             runner: ubuntu-latest
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
     steps:
       - uses: actions/checkout@v7
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Apply patches
         run: |
           git clone --quiet --depth 1 --branch "v${{ needs.check.outputs.version }}" https://github.com/zed-industries/zed.git zed
@@ -90,10 +94,13 @@ jobs:
       - name: Bundle Linux app
         if: runner.os == 'Linux'
         working-directory: zed
+        env:
+          REMOTE_SERVER_TARGET: x86_64-unknown-linux-gnu
         run: |
           script/linux
           script/bundle-linux --skip-sentry
           cp target/release/zed-linux-x86_64.tar.gz "$GITHUB_WORKSPACE/zed-${{ matrix.system }}.tar.gz"
+      - run: sccache --show-stats
       - uses: actions/upload-artifact@v7
         with:
           name: zed-${{ matrix.system }}
