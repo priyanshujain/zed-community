@@ -53,11 +53,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
-      - uses: mozilla-actions/sccache-action@v0.0.11
       - name: Free disk space
         if: runner.os == 'Linux'
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
@@ -67,6 +65,11 @@ jobs:
           for patch in patches/*.patch; do
             git -C zed apply "$PWD/$patch" || { echo "::error::$(basename "$patch") does not apply"; exit 1; }
           done
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: zed -> target
+          key: ${{ matrix.system }}
+          cache-on-failure: true
       - name: Bundle macOS app
         if: runner.os == 'macOS'
         working-directory: zed
@@ -103,7 +106,6 @@ jobs:
           script/linux
           script/bundle-linux --skip-sentry
           cp target/release/zed-linux-x86_64.tar.gz "$GITHUB_WORKSPACE/zed-${{ matrix.system }}.tar.gz"
-      - run: sccache --show-stats
       - uses: actions/upload-artifact@v7
         with:
           name: zed-${{ matrix.system }}
