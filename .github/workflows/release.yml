@@ -54,8 +54,31 @@ jobs:
     timeout-minutes: 360
     env:
       CARGO_PROFILE_RELEASE_DEBUG: "0"
+      SIGNING_IDENTITY: "Developer ID Application: Priyanshu Jain (TQV87WLXK3)"
     steps:
       - uses: actions/checkout@v7
+      - name: Prepare signing
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          security find-identity -v -p codesigning "$keychain"
+          cp /bin/echo "$RUNNER_TEMP/signing-probe"
+          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$SIGNING_IDENTITY" "$RUNNER_TEMP/signing-probe"
+          codesign --verify --strict "$RUNNER_TEMP/signing-probe"
+          echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
       - name: Free disk space
         if: runner.os == 'Linux'
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
@@ -73,33 +96,17 @@ jobs:
       - name: Bundle macOS app
         if: runner.os == 'macOS'
         working-directory: zed
-        env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
-          env -u MACOS_CERTIFICATE -u MACOS_CERTIFICATE_PASSWORD script/bundle-mac
+          script/bundle-mac
           app="target/aarch64-apple-darwin/release/dmg/Zed.app"
           rm -f "$app/Contents/embedded.provisionprofile"
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          security create-keychain -p "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
-          security set-keychain-settings "$keychain"
-          security unlock-keychain -p "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
-          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          rm "$RUNNER_TEMP/certificate.p12"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
-          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
-          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
-          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
-          security find-identity -v -p codesigning "$keychain"
-          identity="Developer ID Application: Priyanshu Jain (TQV87WLXK3)"
           entitlements="$app/Contents/Resources/zed.entitlements"
           for binary in cli git zed; do
-            codesign --force --timestamp --options runtime --keychain "$keychain" --entitlements "$entitlements" --sign "$identity" "$app/Contents/MacOS/$binary"
+            codesign --force --timestamp --options runtime --keychain "$SIGNING_KEYCHAIN" --entitlements "$entitlements" --sign "$SIGNING_IDENTITY" "$app/Contents/MacOS/$binary"
           done
-          codesign --force --timestamp --options runtime --keychain "$keychain" --entitlements "$entitlements" --sign "$identity" "$app"
+          codesign --force --timestamp --options runtime --keychain "$SIGNING_KEYCHAIN" --entitlements "$entitlements" --sign "$SIGNING_IDENTITY" "$app"
           codesign --verify --deep --strict "$app"
-          security delete-keychain "$keychain"
+          security delete-keychain "$SIGNING_KEYCHAIN"
           tar -C "$(dirname "$app")" -czf "$GITHUB_WORKSPACE/zed-${{ matrix.system }}.tar.gz" Zed.app
       - name: Bundle Linux app
         if: runner.os == 'Linux'
