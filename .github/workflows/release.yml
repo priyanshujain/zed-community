@@ -20,7 +20,7 @@ permissions:
 concurrency: release
 
 jobs:
-  update:
+  check:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}
@@ -39,36 +39,68 @@ jobs:
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.check.outputs.changed == 'true'
-        uses: cachix/install-nix-action@v32
-      - if: steps.check.outputs.changed == 'true'
-        run: ./update.sh "${{ steps.check.outputs.version }}"
-      - if: steps.check.outputs.changed == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: update
-          path: |
-            release.json
-            Cargo.lock
 
-  build:
-    needs: update
-    if: needs.update.outputs.changed == 'true'
+  bundle:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - system: aarch64-darwin
+            runner: macos-26
+          - system: x86_64-linux
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - name: Apply patches
+        run: |
+          git clone --quiet --depth 1 --branch "v${{ needs.check.outputs.version }}" https://github.com/zed-industries/zed.git zed
+          for patch in patches/*.patch; do
+            git -C zed apply "$patch" || { echo "::error::$(basename "$patch") does not apply"; exit 1; }
+          done
+      - name: Bundle macOS app
+        if: runner.os == 'macOS'
+        working-directory: zed
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          env -u MACOS_CERTIFICATE -u MACOS_CERTIFICATE_PASSWORD script/bundle-mac
+          app="target/aarch64-apple-darwin/release/dmg/Zed.app"
+          rm -f "$app/Contents/embedded.provisionprofile"
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_CERTIFICATE_PASSWORD" "$keychain"
+          identity="Developer ID Application: Priyanshu Jain (TQV87WLXK3)"
+          entitlements="$app/Contents/Resources/zed.entitlements"
+          for binary in cli git zed; do
+            codesign --force --timestamp --options runtime --keychain "$keychain" --entitlements "$entitlements" --sign "$identity" "$app/Contents/MacOS/$binary"
+          done
+          codesign --force --timestamp --options runtime --keychain "$keychain" --entitlements "$entitlements" --sign "$identity" "$app"
+          codesign --verify --deep --strict "$app"
+          security delete-keychain "$keychain"
+          tar -C "$(dirname "$app")" -czf "$GITHUB_WORKSPACE/zed-${{ matrix.system }}.tar.gz" Zed.app
+      - name: Bundle Linux app
+        if: runner.os == 'Linux'
+        working-directory: zed
+        run: |
+          script/linux
+          script/bundle-linux --skip-sentry
+          cp target/release/zed-linux-x86_64.tar.gz "$GITHUB_WORKSPACE/zed-${{ matrix.system }}.tar.gz"
+      - uses: actions/upload-artifact@v7
         with:
-          name: update
-      - uses: cachix/install-nix-action@v32
-      - run: git add release.json Cargo.lock && nix build .#zed-editor -L
+          name: zed-${{ matrix.system }}
+          path: zed-${{ matrix.system }}.tar.gz
 
   publish:
-    needs: [update, build]
+    needs: [check, bundle]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -76,24 +108,36 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: update
+          merge-multiple: true
+      - uses: cachix/install-nix-action@v32
       - run: |
-          version="${{ needs.update.outputs.version }}"
+          version="${{ needs.check.outputs.version }}"
+          tag="v$version-$GITHUB_RUN_NUMBER"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
+          assets='{}'
+          for system in aarch64-darwin x86_64-linux; do
+            file="zed-$system.tar.gz"
+            hash=$(nix hash file --sri --type sha256 "$file")
+            assets=$(jq --arg s "$system" --arg u "$base/$file" --arg h "$hash" '. + {($s): {url: $u, hash: $h}}' <<<"$assets")
+          done
+          jq -n --arg v "$version" --argjson a "$assets" '{version: $v, assets: $a}' > release.json
+          gh release create "$tag" zed-*.tar.gz --title "Zed $version community" \
+            --notes "Upstream: https://github.com/zed-industries/zed/releases/tag/v$version"
+          nix build .#packages.x86_64-linux.default --no-link
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add release.json Cargo.lock
-          git diff --cached --quiet || { git commit -m "zed $version" && git push; }
-          gh release view "v$version" >/dev/null 2>&1 ||
-            gh release create "v$version" --title "Zed $version community" --notes "Upstream: https://github.com/zed-industries/zed/releases/tag/v$version"
+          git add release.json
+          git commit -m "zed $version"
+          git push
 
   report:
-    needs: [update, build]
+    needs: [check, bundle, publish]
     if: failure()
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - run: |
-          title="Zed ${{ needs.update.outputs.version }} failed"
+          title="Zed ${{ needs.check.outputs.version }} failed"
           gh issue list -R "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number -q '.[0].number' | grep -q . ||
             gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
