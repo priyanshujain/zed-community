@@ -58,7 +58,7 @@ jobs:
         run: |
           git clone --quiet --depth 1 --branch "v${{ needs.check.outputs.version }}" https://github.com/zed-industries/zed.git zed
           for patch in patches/*.patch; do
-            git -C zed apply "$patch" || { echo "::error::$(basename "$patch") does not apply"; exit 1; }
+            git -C zed apply "$PWD/$patch" || { echo "::error::$(basename "$patch") does not apply"; exit 1; }
           done
       - name: Bundle macOS app
         if: runner.os == 'macOS'
