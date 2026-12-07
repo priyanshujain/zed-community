@@ -1,0 +1,1861 @@
+From 541ab4a3c1ee7a71a8aec9b7cc50c2c48aea90fb Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Mon, 7 Dec 2026 12:06:30 +0530
+Subject: [PATCH] pdf viewer
+
+---
+ Cargo.toml                          |   2 +
+ assets/keymaps/default-linux.json   |  17 +
+ assets/keymaps/default-macos.json   |  18 +
+ assets/keymaps/default-windows.json |  17 +
+ crates/pdf_viewer/Cargo.toml        |  31 +
+ crates/pdf_viewer/LICENSE-GPL       |   1 +
+ crates/pdf_viewer/src/document.rs   | 261 ++++++++
+ crates/pdf_viewer/src/pdf_item.rs   | 128 ++++
+ crates/pdf_viewer/src/pdf_viewer.rs | 907 ++++++++++++++++++++++++++++
+ crates/pdf_viewer/src/toolbar.rs    |  90 +++
+ crates/project/src/image_store.rs   | 134 +++-
+ crates/project/src/project.rs       |  13 +
+ crates/zed/Cargo.toml               |   1 +
+ crates/zed/src/main.rs              |   1 +
+ crates/zed/src/zed.rs               |   2 +
+ 15 files changed, 1620 insertions(+), 3 deletions(-)
+ create mode 100644 crates/pdf_viewer/Cargo.toml
+ create mode 120000 crates/pdf_viewer/LICENSE-GPL
+ create mode 100644 crates/pdf_viewer/src/document.rs
+ create mode 100644 crates/pdf_viewer/src/pdf_item.rs
+ create mode 100644 crates/pdf_viewer/src/pdf_viewer.rs
+ create mode 100644 crates/pdf_viewer/src/toolbar.rs
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 11aab47..9c8ad42 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -115,6 +115,7 @@ members = [
+     "crates/http_proxy",
+     "crates/icons",
+     "crates/image_viewer",
++    "crates/pdf_viewer",
+     "crates/input_latency_ui",
+     "crates/inspector_ui",
+     "crates/install_cli",
+@@ -395,6 +396,7 @@ http_client_tls = { path = "crates/http_client_tls" }
+ http_proxy = { path = "crates/http_proxy" }
+ icons = { path = "crates/icons" }
+ image_viewer = { path = "crates/image_viewer" }
++pdf_viewer = { path = "crates/pdf_viewer" }
+ input_latency_ui = { path = "crates/input_latency_ui" }
+ inspector_ui = { path = "crates/inspector_ui" }
+ install_cli = { path = "crates/install_cli" }
+diff --git a/assets/keymaps/default-linux.json b/assets/keymaps/default-linux.json
+index db71a22..9490c68 100644
+--- a/assets/keymaps/default-linux.json
++++ b/assets/keymaps/default-linux.json
+@@ -1644,6 +1644,23 @@
+       "ctrl-shift-0": "image_viewer::FitToView",
+     },
+   },
++  {
++    "context": "PdfViewer",
++    "bindings": {
++      "ctrl-c": "pdf_viewer::Copy",
++      "ctrl-a": "pdf_viewer::SelectAll",
++      "ctrl-=": "pdf_viewer::ZoomIn",
++      "ctrl-+": "pdf_viewer::ZoomIn",
++      "ctrl--": "pdf_viewer::ZoomOut",
++      "ctrl-0": "pdf_viewer::ResetZoom",
++      "pageup": "pdf_viewer::PageUp",
++      "pagedown": "pdf_viewer::PageDown",
++      "space": "pdf_viewer::PageDown",
++      "shift-space": "pdf_viewer::PageUp",
++      "home": "pdf_viewer::ScrollToTop",
++      "end": "pdf_viewer::ScrollToBottom",
++    },
++  },
+   {
+     "context": "RunModal",
+     "bindings": {
+diff --git a/assets/keymaps/default-macos.json b/assets/keymaps/default-macos.json
+index 11f2ced..a13ef4a 100644
+--- a/assets/keymaps/default-macos.json
++++ b/assets/keymaps/default-macos.json
+@@ -1696,6 +1696,24 @@
+       "cmd-shift-0": "image_viewer::FitToView",
+     },
+   },
++  {
++    "context": "PdfViewer",
++    "use_key_equivalents": true,
++    "bindings": {
++      "cmd-c": "pdf_viewer::Copy",
++      "cmd-a": "pdf_viewer::SelectAll",
++      "cmd-=": "pdf_viewer::ZoomIn",
++      "cmd-+": "pdf_viewer::ZoomIn",
++      "cmd--": "pdf_viewer::ZoomOut",
++      "cmd-0": "pdf_viewer::ResetZoom",
++      "pageup": "pdf_viewer::PageUp",
++      "pagedown": "pdf_viewer::PageDown",
++      "space": "pdf_viewer::PageDown",
++      "shift-space": "pdf_viewer::PageUp",
++      "home": "pdf_viewer::ScrollToTop",
++      "end": "pdf_viewer::ScrollToBottom",
++    },
++  },
+   {
+     "context": "RunModal",
+     "bindings": {
+diff --git a/assets/keymaps/default-windows.json b/assets/keymaps/default-windows.json
+index 95c208c..e096c39 100644
+--- a/assets/keymaps/default-windows.json
++++ b/assets/keymaps/default-windows.json
+@@ -1619,6 +1619,23 @@
+       "ctrl-shift-0": "image_viewer::FitToView",
+     },
+   },
++  {
++    "context": "PdfViewer",
++    "bindings": {
++      "ctrl-c": "pdf_viewer::Copy",
++      "ctrl-a": "pdf_viewer::SelectAll",
++      "ctrl-=": "pdf_viewer::ZoomIn",
++      "ctrl-+": "pdf_viewer::ZoomIn",
++      "ctrl--": "pdf_viewer::ZoomOut",
++      "ctrl-0": "pdf_viewer::ResetZoom",
++      "pageup": "pdf_viewer::PageUp",
++      "pagedown": "pdf_viewer::PageDown",
++      "space": "pdf_viewer::PageDown",
++      "shift-space": "pdf_viewer::PageUp",
++      "home": "pdf_viewer::ScrollToTop",
++      "end": "pdf_viewer::ScrollToBottom",
++    },
++  },
+   {
+     "context": "RunModal",
+     "bindings": {
+diff --git a/crates/pdf_viewer/Cargo.toml b/crates/pdf_viewer/Cargo.toml
+new file mode 100644
+index 0000000..b880be3
+--- /dev/null
++++ b/crates/pdf_viewer/Cargo.toml
+@@ -0,0 +1,31 @@
++[package]
++name = "pdf_viewer"
++version = "0.1.0"
++edition.workspace = true
++publish.workspace = true
++license = "GPL-3.0-or-later"
++
++[lints]
++workspace = true
++
++[lib]
++path = "src/pdf_viewer.rs"
++doctest = false
++
++[dependencies]
++anyhow.workspace = true
++file_icons.workspace = true
++gpui.workspace = true
++hayro = { version = "0.9", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
++image.workspace = true
++language.workspace = true
++log.workspace = true
++project.workspace = true
++settings.workspace = true
++smallvec.workspace = true
++smol.workspace = true
++theme_settings.workspace = true
++ui.workspace = true
++util.workspace = true
++workspace.workspace = true
++worktree.workspace = true
+diff --git a/crates/pdf_viewer/LICENSE-GPL b/crates/pdf_viewer/LICENSE-GPL
+new file mode 120000
+index 0000000..89e542f
+--- /dev/null
++++ b/crates/pdf_viewer/LICENSE-GPL
+@@ -0,0 +1 @@
++../../LICENSE-GPL
+\ No newline at end of file
+diff --git a/crates/pdf_viewer/src/document.rs b/crates/pdf_viewer/src/document.rs
+new file mode 100644
+index 0000000..cd02bcb
+--- /dev/null
++++ b/crates/pdf_viewer/src/document.rs
+@@ -0,0 +1,261 @@
++use std::sync::Arc;
++
++use anyhow::{Result, anyhow};
++use gpui::RenderImage;
++use hayro::hayro_interpret::font::{Glyph as PdfGlyph, GlyphRun};
++use hayro::hayro_interpret::hayro_cmap::BfString;
++use hayro::hayro_interpret::{
++    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
++    InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
++};
++use hayro::hayro_syntax::Pdf;
++use hayro::kurbo::{BezPath, Rect};
++use hayro::vello_cpu::color::palette::css::WHITE;
++use hayro::{PixmapSettings, RenderCache, RenderSettings};
++use image::Frame;
++use smallvec::SmallVec;
++
++const MAX_TEXTURE_PX: f32 = 16384.0;
++const GLYPH_DESCENT: f64 = -220.0;
++const GLYPH_ASCENT: f64 = 780.0;
++const FALLBACK_ADVANCE: f32 = 500.0;
++const SPACE_GAP_RATIO: f32 = 0.15;
++
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct PageSize {
++    pub width: f32,
++    pub height: f32,
++}
++
++#[derive(Clone, Debug)]
++pub struct TextGlyph {
++    pub text: String,
++    pub left: f32,
++    pub top: f32,
++    pub right: f32,
++    pub bottom: f32,
++}
++
++impl TextGlyph {
++    pub fn height(&self) -> f32 {
++        self.bottom - self.top
++    }
++
++    pub fn shares_line_with(&self, other: &TextGlyph) -> bool {
++        let overlap = self.bottom.min(other.bottom) - self.top.max(other.top);
++        overlap > 0.5 * self.height().min(other.height())
++    }
++
++    pub fn is_blank(&self) -> bool {
++        self.text.chars().all(char::is_whitespace)
++    }
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct PageText {
++    pub glyphs: Vec<TextGlyph>,
++}
++
++impl PageText {
++    pub fn text_between(&self, start: usize, end: usize) -> String {
++        let mut text = String::new();
++        let Some(slice) = self.glyphs.get(start..=end.min(self.glyphs.len().saturating_sub(1)))
++        else {
++            return text;
++        };
++        for (index, glyph) in slice.iter().enumerate() {
++            if let Some(previous) = index.checked_sub(1).map(|i| &slice[i]) {
++                if !previous.shares_line_with(glyph) {
++                    text.truncate(text.trim_end_matches(' ').len());
++                    text.push('\n');
++                } else {
++                    let gap = glyph.left - previous.right;
++                    if gap > SPACE_GAP_RATIO * glyph.height() && !text.ends_with(char::is_whitespace)
++                    {
++                        text.push(' ');
++                    }
++                }
++            }
++            text.push_str(&glyph.text);
++        }
++        text
++    }
++
++    pub fn glyph_at(&self, x: f32, y: f32) -> Option<usize> {
++        let line_glyphs = self
++            .glyphs
++            .iter()
++            .enumerate()
++            .filter(|(_, glyph)| y >= glyph.top && y <= glyph.bottom);
++        let on_line = line_glyphs.min_by(|(_, a), (_, b)| {
++            horizontal_distance(a, x).total_cmp(&horizontal_distance(b, x))
++        });
++        if let Some((index, _)) = on_line {
++            return Some(index);
++        }
++        self.glyphs
++            .iter()
++            .enumerate()
++            .min_by(|(_, a), (_, b)| {
++                let a_key = (vertical_distance(a, y), horizontal_distance(a, x));
++                let b_key = (vertical_distance(b, y), horizontal_distance(b, x));
++                a_key.0.total_cmp(&b_key.0).then(a_key.1.total_cmp(&b_key.1))
++            })
++            .map(|(index, _)| index)
++    }
++
++    pub fn word_around(&self, index: usize) -> (usize, usize) {
++        let is_word_break = |a: &TextGlyph, b: &TextGlyph| {
++            a.is_blank()
++                || b.is_blank()
++                || !a.shares_line_with(b)
++                || b.left - a.right > SPACE_GAP_RATIO * b.height()
++        };
++        let mut start = index;
++        while start > 0 && !is_word_break(&self.glyphs[start - 1], &self.glyphs[start]) {
++            start -= 1;
++        }
++        let mut end = index;
++        while end + 1 < self.glyphs.len() && !is_word_break(&self.glyphs[end], &self.glyphs[end + 1])
++        {
++            end += 1;
++        }
++        (start, end)
++    }
++
++    pub fn line_around(&self, index: usize) -> (usize, usize) {
++        let mut start = index;
++        while start > 0 && self.glyphs[start - 1].shares_line_with(&self.glyphs[start]) {
++            start -= 1;
++        }
++        let mut end = index;
++        while end + 1 < self.glyphs.len() && self.glyphs[end].shares_line_with(&self.glyphs[end + 1])
++        {
++            end += 1;
++        }
++        (start, end)
++    }
++}
++
++fn horizontal_distance(glyph: &TextGlyph, x: f32) -> f32 {
++    (glyph.left - x).max(x - glyph.right).max(0.0)
++}
++
++fn vertical_distance(glyph: &TextGlyph, y: f32) -> f32 {
++    (glyph.top - y).max(y - glyph.bottom).max(0.0)
++}
++
++pub fn open(bytes: &Arc<Vec<u8>>) -> Result<Pdf> {
++    Pdf::new(bytes.clone()).map_err(|error| anyhow!("Could not parse PDF: {error:?}"))
++}
++
++pub fn page_sizes(pdf: &Pdf) -> Vec<PageSize> {
++    pdf.pages()
++        .iter()
++        .map(|page| {
++            let (width, height) = page.render_dimensions();
++            PageSize { width, height }
++        })
++        .collect()
++}
++
++pub fn clamp_render_scale(size: PageSize, scale: f32) -> f32 {
++    let largest_side = size.width.max(size.height).max(1.0);
++    scale.min(MAX_TEXTURE_PX / largest_side)
++}
++
++pub fn render_page(pdf: &Pdf, index: usize, scale: f32) -> Result<Arc<RenderImage>> {
++    let page = pdf
++        .pages()
++        .get(index)
++        .ok_or_else(|| anyhow!("Page {index} out of range"))?;
++    let cache = RenderCache::new();
++    let pixmap = hayro::render(
++        page,
++        &cache,
++        &InterpreterSettings::default(),
++        &RenderSettings::default(),
++        &PixmapSettings {
++            x_scale: scale,
++            y_scale: scale,
++            bg_color: WHITE,
++        },
++    );
++    let (width, height) = (pixmap.width() as u32, pixmap.height() as u32);
++    let mut pixels = pixmap.data_as_u8_slice().to_vec();
++    for pixel in pixels.chunks_exact_mut(4) {
++        pixel.swap(0, 2);
++    }
++    let buffer = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(width, height, pixels)
++        .ok_or_else(|| anyhow!("Rendered page {index} has an invalid size"))?;
++    Ok(Arc::new(RenderImage::new(SmallVec::from_elem(
++        Frame::new(buffer),
++        1,
++    ))))
++}
++
++pub fn extract_text(pdf: &Pdf, index: usize) -> PageText {
++    let Some(page) = pdf.pages().get(index) else {
++        return PageText::default();
++    };
++    let (width, height) = page.render_dimensions();
++    let cache = InterpreterCache::new();
++    let mut context = Context::new(
++        page.initial_transform(true).to_kurbo(),
++        Rect::new(0.0, 0.0, width as f64, height as f64),
++        &cache,
++        page.xref(),
++        InterpreterSettings::default(),
++    );
++    let mut collector = TextCollector::default();
++    interpret_page(page, &mut context, &mut collector);
++    PageText {
++        glyphs: collector.glyphs,
++    }
++}
++
++#[derive(Default)]
++struct TextCollector {
++    glyphs: Vec<TextGlyph>,
++}
++
++impl<'a> Device<'a> for TextCollector {
++    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {}
++
++    fn push_clip_path(&mut self, _: &ClipPath) {}
++
++    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
++
++    fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, _: &DrawMode) {
++        for glyph in run.glyphs() {
++            let Some(unicode) = glyph.as_unicode() else {
++                continue;
++            };
++            let text = match unicode {
++                BfString::Char(character) => character.to_string(),
++                BfString::String(string) => string,
++            };
++            let advance = match &**glyph {
++                PdfGlyph::Outline(outline) => outline.advance_width(),
++                PdfGlyph::Type3(type3) => type3.advance_width(),
++            }
++            .filter(|advance| *advance > 0.0)
++            .unwrap_or(FALLBACK_ADVANCE);
++            let glyph_box = Rect::new(0.0, GLYPH_DESCENT, advance as f64, GLYPH_ASCENT);
++            let bounds = (props.transform * glyph.transform()).transform_rect_bbox(glyph_box);
++            self.glyphs.push(TextGlyph {
++                text,
++                left: bounds.x0 as f32,
++                top: bounds.y0 as f32,
++                right: bounds.x1 as f32,
++                bottom: bounds.y1 as f32,
++            });
++        }
++    }
++
++    fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
++
++    fn pop_clip(&mut self) {}
++
++    fn pop_transparency_group(&mut self) {}
++}
+diff --git a/crates/pdf_viewer/src/pdf_item.rs b/crates/pdf_viewer/src/pdf_item.rs
+new file mode 100644
+index 0000000..e683013
+--- /dev/null
++++ b/crates/pdf_viewer/src/pdf_item.rs
+@@ -0,0 +1,128 @@
++use std::sync::Arc;
++
++use anyhow::Result;
++use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
++use language::File as _;
++use project::{Project, ProjectEntryId, ProjectItem, ProjectPath, Worktree, WorktreeId};
++use util::ResultExt as _;
++use worktree::{Event as WorktreeEvent, File};
++
++pub enum PdfItemEvent {
++    Reloaded,
++}
++
++pub struct PdfItem {
++    project: WeakEntity<Project>,
++    file: Arc<File>,
++    bytes: Arc<Vec<u8>>,
++    reload_task: Option<Task<()>>,
++    _worktree_subscription: Subscription,
++}
++
++impl EventEmitter<PdfItemEvent> for PdfItem {}
++
++pub fn is_pdf_path(path: &ProjectPath) -> bool {
++    path.path
++        .extension()
++        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
++}
++
++impl PdfItem {
++    fn new(
++        project: &Entity<Project>,
++        worktree: &Entity<Worktree>,
++        file: Arc<File>,
++        bytes: Vec<u8>,
++        cx: &mut Context<Self>,
++    ) -> Self {
++        let subscription = cx.subscribe(worktree, |this, _, event, cx| {
++            if let WorktreeEvent::UpdatedEntries(changes) = event
++                && changes.iter().any(|(path, _, _)| path == this.file.path())
++            {
++                this.reload(cx);
++            }
++        });
++        Self {
++            project: project.downgrade(),
++            file,
++            bytes: Arc::new(bytes),
++            reload_task: None,
++            _worktree_subscription: subscription,
++        }
++    }
++
++    pub fn bytes(&self) -> &Arc<Vec<u8>> {
++        &self.bytes
++    }
++
++    pub fn file(&self) -> &Arc<File> {
++        &self.file
++    }
++
++    pub fn worktree_id(&self, cx: &App) -> WorktreeId {
++        self.file.worktree_id(cx)
++    }
++
++    pub fn project_path(&self, cx: &App) -> ProjectPath {
++        ProjectPath {
++            worktree_id: self.worktree_id(cx),
++            path: self.file.path().clone(),
++        }
++    }
++
++    fn reload(&mut self, cx: &mut Context<Self>) {
++        let Some(project) = self.project.upgrade() else {
++            return;
++        };
++        let path = self.project_path(cx);
++        let load = project.update(cx, |project, cx| project.open_binary_file(path, cx));
++        self.reload_task = Some(cx.spawn(async move |this, cx| {
++            let Some(loaded) = load.await.log_err() else {
++                return;
++            };
++            this.update(cx, |this, cx| {
++                if loaded.content == *this.bytes {
++                    return;
++                }
++                this.file = loaded.file;
++                this.bytes = Arc::new(loaded.content);
++                cx.emit(PdfItemEvent::Reloaded);
++                cx.notify();
++            })
++            .ok();
++        }));
++    }
++}
++
++impl ProjectItem for PdfItem {
++    fn try_open(
++        project: &Entity<Project>,
++        path: &ProjectPath,
++        cx: &mut App,
++    ) -> Option<Task<Result<Entity<Self>>>> {
++        if !is_pdf_path(path) {
++            return None;
++        }
++        let worktree = project.read(cx).worktree_for_id(path.worktree_id, cx)?;
++        let project = project.clone();
++        let path = path.clone();
++        Some(cx.spawn(async move |cx| {
++            let loaded = project
++                .update(cx, |project, cx| project.open_binary_file(path, cx))
++                .await?;
++            Ok(cx.new(|cx| PdfItem::new(&project, &worktree, loaded.file, loaded.content, cx)))
++        }))
++    }
++
++    fn entry_id(&self, _: &App) -> Option<ProjectEntryId> {
++        self.file.entry_id
++    }
++
++    fn project_path(&self, cx: &App) -> Option<ProjectPath> {
++        Some(PdfItem::project_path(self, cx))
++    }
++
++    fn is_dirty(&self) -> bool {
++        false
++    }
++}
+diff --git a/crates/pdf_viewer/src/pdf_viewer.rs b/crates/pdf_viewer/src/pdf_viewer.rs
+new file mode 100644
+index 0000000..5ba62cd
+--- /dev/null
++++ b/crates/pdf_viewer/src/pdf_viewer.rs
+@@ -0,0 +1,907 @@
++mod document;
++mod pdf_item;
++mod toolbar;
++
++use std::collections::{HashMap, HashSet};
++use std::ops::Range;
++use std::path::Path;
++use std::sync::Arc;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::time::Duration;
++
++use file_icons::FileIcons;
++use gpui::{
++    AnyElement, App, Bounds, ClipboardItem, Context, CursorStyle, Entity, EventEmitter,
++    FocusHandle, Focusable, Font, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
++    PinchEvent, Pixels, Point, Render, RenderImage, ScrollDelta, ScrollEvent, ScrollHandle,
++    SharedString, Subscription, Task, Window, actions, div, img, point, px,
++};
++use language::File as _;
++use project::Project;
++use settings::Settings as _;
++use theme_settings::ThemeSettings;
++use ui::{WithScrollbar, prelude::*};
++use workspace::{
++    ItemSettings, Pane, ToolbarItemLocation, WorkspaceId,
++    invalid_item_view::InvalidItemView,
++    item::{HighlightedText, Item, ItemEvent, ProjectItem, TabContentParams},
++};
++
++use document::{PageSize, PageText};
++pub use pdf_item::{PdfItem, PdfItemEvent};
++pub use toolbar::PdfViewToolbarControls;
++
++const PAGE_GAP: f32 = 16.0;
++const CONTENT_PADDING: f32 = 24.0;
++const BUFFER_PAGES: usize = 2;
++const MIN_ZOOM: f32 = 0.25;
++const MAX_ZOOM: f32 = 8.0;
++const ZOOM_STEP: f32 = 1.2;
++const SCROLL_ZOOM_SENSITIVITY: f32 = 0.01;
++const LINE_HEIGHT_PX: f32 = 20.0;
++const RENDER_DEBOUNCE: Duration = Duration::from_millis(120);
++const RERENDER_TOLERANCE: f32 = 0.05;
++const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
++
++actions!(
++    pdf_viewer,
++    [
++        /// Zooms in.
++        ZoomIn,
++        /// Zooms out.
++        ZoomOut,
++        /// Fits the page width to the pane.
++        ResetZoom,
++        /// Copies the selected text.
++        Copy,
++        /// Selects all text in the document.
++        SelectAll,
++        /// Copies the text of the whole document.
++        CopyAllText,
++        /// Scrolls up by one screen.
++        PageUp,
++        /// Scrolls down by one screen.
++        PageDown,
++        /// Scrolls to the first page.
++        ScrollToTop,
++        /// Scrolls to the last page.
++        ScrollToBottom,
++    ]
++);
++
++pub enum PdfViewEvent {
++    TitleChanged,
++}
++
++struct Document {
++    bytes: Arc<Vec<u8>>,
++    pages: Vec<PageSize>,
++    revision: usize,
++}
++
++struct RenderedPage {
++    image: Arc<RenderImage>,
++    scale: f32,
++    revision: usize,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++struct TextPosition {
++    page: usize,
++    glyph: usize,
++}
++
++#[derive(Clone, Copy, Debug)]
++struct Selection {
++    anchor: TextPosition,
++    head: TextPosition,
++}
++
++impl Selection {
++    fn ordered(&self) -> (TextPosition, TextPosition) {
++        (self.anchor.min(self.head), self.anchor.max(self.head))
++    }
++}
++
++pub struct PdfViewer {
++    item: Entity<PdfItem>,
++    project: Entity<Project>,
++    focus_handle: FocusHandle,
++    scroll_handle: ScrollHandle,
++    document: Option<Document>,
++    next_revision: usize,
++    error: Option<SharedString>,
++    zoom: f32,
++    render_zoom: f32,
++    rendered: HashMap<usize, RenderedPage>,
++    requested: HashSet<usize>,
++    render_cancel: Arc<AtomicBool>,
++    render_task: Option<Task<()>>,
++    load_task: Option<Task<()>>,
++    text_task: Option<Task<()>>,
++    zoom_task: Option<Task<()>>,
++    texts: HashMap<usize, Arc<PageText>>,
++    selection: Option<Selection>,
++    selecting: bool,
++    _item_subscription: Subscription,
++}
++
++impl PdfViewer {
++    pub fn new(
++        item: Entity<PdfItem>,
++        project: Entity<Project>,
++        _window: &mut Window,
++        cx: &mut Context<Self>,
++    ) -> Self {
++        let subscription = cx.subscribe(&item, |this, _, event, cx| match event {
++            PdfItemEvent::Reloaded => this.load_document(cx),
++        });
++        let mut this = Self {
++            item,
++            project,
++            focus_handle: cx.focus_handle(),
++            scroll_handle: ScrollHandle::new(),
++            document: None,
++            next_revision: 0,
++            error: None,
++            zoom: 1.0,
++            render_zoom: 1.0,
++            rendered: HashMap::new(),
++            requested: HashSet::new(),
++            render_cancel: Arc::new(AtomicBool::new(false)),
++            render_task: None,
++            load_task: None,
++            text_task: None,
++            zoom_task: None,
++            texts: HashMap::new(),
++            selection: None,
++            selecting: false,
++            _item_subscription: subscription,
++        };
++        this.load_document(cx);
++        this
++    }
++
++    fn load_document(&mut self, cx: &mut Context<Self>) {
++        let bytes = self.item.read(cx).bytes().clone();
++        let parse = cx.background_spawn({
++            let bytes = bytes.clone();
++            async move { document::open(&bytes).map(|pdf| document::page_sizes(&pdf)) }
++        });
++        self.load_task = Some(cx.spawn(async move |this, cx| {
++            let result = parse.await;
++            this.update(cx, |this, cx| {
++                match result {
++                    Ok(pages) => {
++                        this.next_revision += 1;
++                        this.document = Some(Document {
++                            bytes,
++                            pages,
++                            revision: this.next_revision,
++                        });
++                        this.error = None;
++                        this.selection = None;
++                        this.cancel_rendering();
++                        this.extract_text(cx);
++                    }
++                    Err(error) if this.document.is_none() => {
++                        this.error = Some(format!("{error:#}").into());
++                    }
++                    Err(error) => log::warn!("keeping previous PDF render: {error:#}"),
++                }
++                cx.notify();
++            })
++            .ok();
++        }));
++    }
++
++    fn cancel_rendering(&mut self) {
++        self.render_cancel.store(true, Ordering::Relaxed);
++        self.render_cancel = Arc::new(AtomicBool::new(false));
++        self.requested.clear();
++        self.render_task = None;
++    }
++
++    fn extract_text(&mut self, cx: &mut Context<Self>) {
++        let Some(document) = &self.document else {
++            return;
++        };
++        self.texts.clear();
++        let revision = document.revision;
++        let page_count = document.pages.len();
++        let bytes = document.bytes.clone();
++        let receiver = spawn_worker("pdf-text", move |sender| {
++            let Ok(pdf) = document::open(&bytes) else {
++                return;
++            };
++            for index in 0..page_count {
++                let text = Arc::new(document::extract_text(&pdf, index));
++                if sender.send_blocking((index, text)).is_err() {
++                    return;
++                }
++            }
++        });
++        self.text_task = Some(cx.spawn(async move |this, cx| {
++            while let Ok((index, text)) = receiver.recv().await {
++                let stored = this.update(cx, |this, _| {
++                    if this.revision() != Some(revision) {
++                        return false;
++                    }
++                    this.texts.insert(index, text);
++                    true
++                });
++                if !matches!(stored, Ok(true)) {
++                    return;
++                }
++            }
++        }));
++    }
++
++    fn revision(&self) -> Option<usize> {
++        self.document.as_ref().map(|document| document.revision)
++    }
++
++    fn pages(&self) -> &[PageSize] {
++        self.document
++            .as_ref()
++            .map_or(&[], |document| document.pages.as_slice())
++    }
++
++    fn viewport(&self) -> Bounds<Pixels> {
++        self.scroll_handle.bounds()
++    }
++
++    fn fit_scale(&self) -> f32 {
++        let widest = self
++            .pages()
++            .iter()
++            .map(|page| page.width)
++            .fold(0.0, f32::max)
++            .max(1.0);
++        let available = f32::from(self.viewport().size.width) - 2.0 * CONTENT_PADDING;
++        available.max(100.0) / widest
++    }
++
++    fn display_scale(&self) -> f32 {
++        self.fit_scale() * self.zoom
++    }
++
++    fn content_width(&self) -> f32 {
++        let widest = self.pages().iter().map(|page| page.width).fold(0.0, f32::max);
++        (widest * self.display_scale() + 2.0 * CONTENT_PADDING)
++            .max(f32::from(self.viewport().size.width))
++    }
++
++    fn page_tops(&self) -> Vec<f32> {
++        let scale = self.display_scale();
++        let mut top = CONTENT_PADDING;
++        self.pages()
++            .iter()
++            .map(|page| {
++                let page_top = top;
++                top += page.height * scale + PAGE_GAP;
++                page_top
++            })
++            .collect()
++    }
++
++    fn visible_pages(&self) -> Range<usize> {
++        let scale = self.display_scale();
++        let view_top = -f32::from(self.scroll_handle.offset().y);
++        let view_bottom = view_top + f32::from(self.viewport().size.height);
++        let tops = self.page_tops();
++        let first = tops
++            .iter()
++            .zip(self.pages())
++            .position(|(top, page)| top + page.height * scale >= view_top)
++            .unwrap_or(0);
++        let end = tops
++            .iter()
++            .position(|top| *top > view_bottom)
++            .unwrap_or(tops.len())
++            .max(first + 1)
++            .min(tops.len());
++        first..end
++    }
++
++    pub fn page_label(&self) -> Option<String> {
++        let count = self.pages().len();
++        if count == 0 {
++            return None;
++        }
++        let visible = self.visible_pages();
++        Some(format!("{} / {count}", visible.start + 1))
++    }
++
++    pub fn zoom_percent(&self) -> u32 {
++        (self.zoom * 100.0).round() as u32
++    }
++
++    fn request_pages(&mut self, window: &Window, cx: &mut Context<Self>) {
++        let Some(document) = &self.document else {
++            return;
++        };
++        let visible = self.visible_pages();
++        let keep = visible.start.saturating_sub(BUFFER_PAGES)
++            ..(visible.end + BUFFER_PAGES).min(document.pages.len());
++        self.rendered
++            .retain(|index, _| keep.start.saturating_sub(BUFFER_PAGES) <= *index && *index < keep.end + BUFFER_PAGES);
++
++        let base_scale = self.fit_scale() * self.render_zoom * window.scale_factor();
++        let revision = document.revision;
++        let wanted: Vec<(usize, f32)> = visible
++            .clone()
++            .chain(keep.clone().filter(|index| !visible.contains(index)))
++            .map(|index| {
++                let scale = document::clamp_render_scale(document.pages[index], base_scale);
++                (index, scale)
++            })
++            .filter(|(index, scale)| {
++                self.rendered.get(index).is_none_or(|page| {
++                    page.revision != revision
++                        || (page.scale - scale).abs() > scale * RERENDER_TOLERANCE
++                })
++            })
++            .collect();
++        if wanted.iter().all(|(index, _)| self.requested.contains(index)) {
++            return;
++        }
++
++        let bytes = document.bytes.clone();
++        self.cancel_rendering();
++        self.requested = wanted.iter().map(|(index, _)| *index).collect();
++        let cancel = self.render_cancel.clone();
++        let receiver = spawn_worker("pdf-render", move |sender| {
++            let Ok(pdf) = document::open(&bytes) else {
++                return;
++            };
++            for (index, scale) in wanted {
++                if cancel.load(Ordering::Relaxed) {
++                    return;
++                }
++                match document::render_page(&pdf, index, scale) {
++                    Ok(image) => {
++                        if sender.send_blocking((index, scale, image)).is_err() {
++                            return;
++                        }
++                    }
++                    Err(error) => log::error!("failed to render PDF page {}: {error:#}", index + 1),
++                }
++            }
++        });
++        self.render_task = Some(cx.spawn(async move |this, cx| {
++            while let Ok((index, scale, image)) = receiver.recv().await {
++                let stored = this.update(cx, |this, cx| {
++                    if this.revision() != Some(revision) {
++                        return false;
++                    }
++                    this.requested.remove(&index);
++                    this.rendered.insert(
++                        index,
++                        RenderedPage {
++                            image,
++                            scale,
++                            revision,
++                        },
++                    );
++                    cx.notify();
++                    true
++                });
++                if !matches!(stored, Ok(true)) {
++                    return;
++                }
++            }
++        }));
++    }
++
++    fn set_zoom(&mut self, zoom: f32, anchor: Option<Point<Pixels>>, cx: &mut Context<Self>) {
++        let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
++        if (zoom - self.zoom).abs() < f32::EPSILON {
++            return;
++        }
++        let viewport = self.viewport();
++        let anchor = anchor
++            .map(|position| position - viewport.origin)
++            .unwrap_or_else(|| point(viewport.size.width / 2.0, viewport.size.height / 2.0));
++        let ratio = zoom / self.zoom;
++        let offset = self.scroll_handle.offset();
++        self.scroll_handle.set_offset(point(
++            anchor.x - (anchor.x - offset.x) * ratio,
++            anchor.y - (anchor.y - offset.y) * ratio,
++        ));
++        self.zoom = zoom;
++        self.zoom_task = Some(cx.spawn(async move |this, cx| {
++            cx.background_executor().timer(RENDER_DEBOUNCE).await;
++            this.update(cx, |this, cx| {
++                this.render_zoom = this.zoom;
++                cx.notify();
++            })
++            .ok();
++        }));
++        cx.emit(PdfViewEvent::TitleChanged);
++        cx.notify();
++    }
++
++    pub fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
++        self.set_zoom(self.zoom * ZOOM_STEP, None, cx);
++    }
++
++    pub fn zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
++        self.set_zoom(self.zoom / ZOOM_STEP, None, cx);
++    }
++
++    pub fn reset_zoom(&mut self, _: &ResetZoom, _: &mut Window, cx: &mut Context<Self>) {
++        self.set_zoom(1.0, None, cx);
++    }
++
++    fn scroll_by(&mut self, delta: f32, cx: &mut Context<Self>) {
++        let offset = self.scroll_handle.offset();
++        let max = self.scroll_handle.max_offset();
++        let y = (f32::from(offset.y) - delta).clamp(-f32::from(max.y), 0.0);
++        self.scroll_handle.set_offset(point(offset.x, px(y)));
++        cx.notify();
++    }
++
++    fn page_up(&mut self, _: &PageUp, _: &mut Window, cx: &mut Context<Self>) {
++        self.scroll_by(-f32::from(self.viewport().size.height) * 0.9, cx);
++    }
++
++    fn page_down(&mut self, _: &PageDown, _: &mut Window, cx: &mut Context<Self>) {
++        self.scroll_by(f32::from(self.viewport().size.height) * 0.9, cx);
++    }
++
++    fn scroll_to_top(&mut self, _: &ScrollToTop, _: &mut Window, cx: &mut Context<Self>) {
++        self.scroll_by(f32::MIN, cx);
++    }
++
++    fn scroll_to_bottom(&mut self, _: &ScrollToBottom, _: &mut Window, cx: &mut Context<Self>) {
++        self.scroll_by(f32::MAX, cx);
++    }
++
++    fn handle_scroll_wheel(
++        &mut self,
++        event: &ScrollEvent,
++        _: &mut Window,
++        cx: &mut Context<Self>,
++    ) {
++        if !(event.modifiers.platform || event.modifiers.control) {
++            cx.notify();
++            return;
++        }
++        cx.stop_propagation();
++        let delta = match event.delta {
++            ScrollDelta::Pixels(pixels) => f32::from(pixels.y),
++            ScrollDelta::Lines(lines) => lines.y * LINE_HEIGHT_PX,
++        };
++        let factor = 1.0 + delta.abs() * SCROLL_ZOOM_SENSITIVITY;
++        let zoom = if delta > 0.0 {
++            self.zoom * factor
++        } else {
++            self.zoom / factor
++        };
++        self.set_zoom(zoom, Some(event.position), cx);
++    }
++
++    fn handle_pinch(&mut self, event: &PinchEvent, _: &mut Window, cx: &mut Context<Self>) {
++        self.set_zoom(self.zoom * (1.0 + event.delta), Some(event.position), cx);
++    }
++
++    fn text_position_at(&self, position: Point<Pixels>) -> Option<TextPosition> {
++        let viewport = self.viewport();
++        let offset = self.scroll_handle.offset();
++        let content = position - viewport.origin - offset;
++        let (x, y) = (f32::from(content.x), f32::from(content.y));
++        let scale = self.display_scale();
++        let content_width = self.content_width();
++        let tops = self.page_tops();
++        let page = tops
++            .iter()
++            .rposition(|top| *top <= y)
++            .unwrap_or(0)
++            .min(tops.len().checked_sub(1)?);
++        let size = self.pages()[page];
++        let left = (content_width - size.width * scale) / 2.0;
++        let text = self.texts.get(&page)?;
++        let glyph = text.glyph_at((x - left) / scale, (y - tops[page]) / scale)?;
++        Some(TextPosition { page, glyph })
++    }
++
++    fn handle_mouse_down(
++        &mut self,
++        event: &MouseDownEvent,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) {
++        window.focus(&self.focus_handle, cx);
++        let Some(position) = self.text_position_at(event.position) else {
++            self.selection = None;
++            cx.notify();
++            return;
++        };
++        let text = &self.texts[&position.page];
++        let (start, end) = match event.click_count {
++            2 => text.word_around(position.glyph),
++            count if count >= 3 => text.line_around(position.glyph),
++            _ => (position.glyph, position.glyph),
++        };
++        let page = position.page;
++        self.selection = if event.modifiers.shift
++            && let Some(selection) = self.selection
++        {
++            Some(Selection {
++                anchor: selection.anchor,
++                head: position,
++            })
++        } else if event.click_count >= 2 {
++            Some(Selection {
++                anchor: TextPosition { page, glyph: start },
++                head: TextPosition { page, glyph: end },
++            })
++        } else {
++            None
++        };
++        self.selecting = event.click_count == 1;
++        if self.selecting && self.selection.is_none() {
++            self.selection = Some(Selection {
++                anchor: position,
++                head: position,
++            });
++        }
++        cx.notify();
++    }
++
++    fn handle_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
++        if !self.selecting || event.pressed_button != Some(MouseButton::Left) {
++            self.selecting = false;
++            return;
++        }
++        if let Some(position) = self.text_position_at(event.position)
++            && let Some(selection) = &mut self.selection
++        {
++            selection.head = position;
++            cx.notify();
++        }
++    }
++
++    fn handle_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
++        self.selecting = false;
++        if let Some(selection) = self.selection
++            && selection.anchor == selection.head
++        {
++            self.selection = None;
++        }
++        cx.notify();
++    }
++
++    fn selected_text(&self) -> Option<String> {
++        let (start, end) = self.selection?.ordered();
++        let mut parts = Vec::new();
++        for page in start.page..=end.page {
++            let Some(text) = self.texts.get(&page) else {
++                continue;
++            };
++            if text.glyphs.is_empty() {
++                continue;
++            }
++            let first = if page == start.page { start.glyph } else { 0 };
++            let last = if page == end.page {
++                end.glyph
++            } else {
++                text.glyphs.len() - 1
++            };
++            parts.push(text.text_between(first, last));
++        }
++        Some(parts.join("\n"))
++    }
++
++    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
++        if let Some(text) = self.selected_text() {
++            cx.write_to_clipboard(ClipboardItem::new_string(text));
++        }
++    }
++
++    fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
++        let with_text = |index: &usize| self.texts.get(index).is_some_and(|t| !t.glyphs.is_empty());
++        let mut pages: Vec<usize> = self.texts.keys().copied().filter(with_text).collect();
++        pages.sort_unstable();
++        if let (Some(&first), Some(&last)) = (pages.first(), pages.last()) {
++            self.selection = Some(Selection {
++                anchor: TextPosition { page: first, glyph: 0 },
++                head: TextPosition {
++                    page: last,
++                    glyph: self.texts[&last].glyphs.len() - 1,
++                },
++            });
++            cx.notify();
++        }
++    }
++
++    pub fn copy_all_text(&mut self, _: &CopyAllText, _: &mut Window, cx: &mut Context<Self>) {
++        let text = (0..self.pages().len())
++            .filter_map(|index| self.texts.get(&index))
++            .filter(|text| !text.glyphs.is_empty())
++            .map(|text| text.text_between(0, text.glyphs.len() - 1))
++            .collect::<Vec<_>>()
++            .join("\n\n");
++        cx.write_to_clipboard(ClipboardItem::new_string(text));
++    }
++
++    fn selection_rects(&self, page: usize, scale: f32, cx: &App) -> Vec<AnyElement> {
++        let Some((start, end)) = self.selection.map(|selection| selection.ordered()) else {
++            return Vec::new();
++        };
++        let Some(text) = self.texts.get(&page) else {
++            return Vec::new();
++        };
++        if page < start.page || page > end.page || text.glyphs.is_empty() {
++            return Vec::new();
++        }
++        let first = if page == start.page { start.glyph } else { 0 };
++        let last = if page == end.page {
++            end.glyph.min(text.glyphs.len() - 1)
++        } else {
++            text.glyphs.len() - 1
++        };
++        let color = cx.theme().players().local().selection;
++        let mut rects: Vec<(f32, f32, f32, f32)> = Vec::new();
++        for (index, glyph) in text.glyphs[first..=last].iter().enumerate() {
++            let continues_line = index > 0 && text.glyphs[first + index - 1].shares_line_with(glyph);
++            match rects.last_mut() {
++                Some(rect) if continues_line => {
++                    rect.0 = rect.0.min(glyph.left);
++                    rect.1 = rect.1.min(glyph.top);
++                    rect.2 = rect.2.max(glyph.right);
++                    rect.3 = rect.3.max(glyph.bottom);
++                }
++                _ => rects.push((glyph.left, glyph.top, glyph.right, glyph.bottom)),
++            }
++        }
++        rects
++            .into_iter()
++            .map(|(left, top, right, bottom)| {
++                div()
++                    .absolute()
++                    .left(px(left * scale))
++                    .top(px(top * scale))
++                    .w(px((right - left) * scale))
++                    .h(px((bottom - top) * scale))
++                    .bg(color)
++                    .into_any_element()
++            })
++            .collect()
++    }
++
++    fn render_page(&self, index: usize, size: PageSize, scale: f32, cx: &App) -> AnyElement {
++        let width = px(size.width * scale);
++        let height = px(size.height * scale);
++        let content = match self.rendered.get(&index) {
++            Some(page) => img(page.image.clone())
++                .size_full()
++                .into_any_element(),
++            None => div().size_full().into_any_element(),
++        };
++        div()
++            .id(("pdf-page", index))
++            .relative()
++            .flex_none()
++            .w(width)
++            .h(height)
++            .bg(gpui::white())
++            .shadow_md()
++            .child(content)
++            .children(self.selection_rects(index, scale, cx))
++            .into_any_element()
++    }
++
++    fn render_message(&self, message: SharedString, color: Color) -> AnyElement {
++        v_flex()
++            .size_full()
++            .items_center()
++            .justify_center()
++            .child(Label::new(message).color(color))
++            .into_any_element()
++    }
++}
++
++fn spawn_worker<T: Send + 'static>(
++    name: &str,
++    work: impl FnOnce(smol::channel::Sender<T>) + Send + 'static,
++) -> smol::channel::Receiver<T> {
++    let (sender, receiver) = smol::channel::unbounded();
++    if let Err(error) = std::thread::Builder::new()
++        .name(name.into())
++        .stack_size(WORKER_STACK_BYTES)
++        .spawn(move || work(sender))
++    {
++        log::error!("failed to start {name} thread: {error:#}");
++    }
++    receiver
++}
++
++impl EventEmitter<PdfViewEvent> for PdfViewer {}
++
++impl Focusable for PdfViewer {
++    fn focus_handle(&self, _: &App) -> FocusHandle {
++        self.focus_handle.clone()
++    }
++}
++
++impl Render for PdfViewer {
++    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
++        self.request_pages(window, cx);
++
++        let body = if let Some(error) = self.error.clone() {
++            self.render_message(error, Color::Error)
++        } else if self.document.is_none() {
++            self.render_message("Loading PDF".into(), Color::Muted)
++        } else {
++            let scale = self.display_scale();
++            let pages = self
++                .pages()
++                .iter()
++                .enumerate()
++                .map(|(index, size)| self.render_page(index, *size, scale, cx))
++                .collect::<Vec<_>>();
++            div()
++                .id("pdf-scroll")
++                .size_full()
++                .overflow_scroll()
++                .track_scroll(&self.scroll_handle)
++                .cursor(CursorStyle::IBeam)
++                .on_scroll(cx.listener(Self::handle_scroll_wheel))
++                .on_pinch(cx.listener(Self::handle_pinch))
++                .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
++                .on_mouse_move(cx.listener(Self::handle_mouse_move))
++                .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
++                .child(
++                    v_flex()
++                        .w(px(self.content_width()))
++                        .items_center()
++                        .gap(px(PAGE_GAP))
++                        .p(px(CONTENT_PADDING))
++                        .children(pages),
++                )
++                .vertical_scrollbar_for(&self.scroll_handle, window, cx)
++                .into_any_element()
++        };
++
++        div()
++            .key_context("PdfViewer")
++            .track_focus(&self.focus_handle)
++            .on_action(cx.listener(Self::zoom_in))
++            .on_action(cx.listener(Self::zoom_out))
++            .on_action(cx.listener(Self::reset_zoom))
++            .on_action(cx.listener(Self::copy))
++            .on_action(cx.listener(Self::select_all))
++            .on_action(cx.listener(Self::copy_all_text))
++            .on_action(cx.listener(Self::page_up))
++            .on_action(cx.listener(Self::page_down))
++            .on_action(cx.listener(Self::scroll_to_top))
++            .on_action(cx.listener(Self::scroll_to_bottom))
++            .size_full()
++            .bg(cx.theme().colors().editor_background)
++            .child(body)
++    }
++}
++
++impl Item for PdfViewer {
++    type Event = PdfViewEvent;
++
++    fn to_item_events(event: &Self::Event, f: &mut dyn FnMut(ItemEvent)) {
++        match event {
++            PdfViewEvent::TitleChanged => f(ItemEvent::UpdateBreadcrumbs),
++        }
++    }
++
++    fn for_each_project_item(
++        &self,
++        cx: &App,
++        f: &mut dyn FnMut(gpui::EntityId, &dyn project::ProjectItem),
++    ) {
++        f(self.item.entity_id(), self.item.read(cx))
++    }
++
++    fn tab_content_text(&self, _: usize, cx: &App) -> SharedString {
++        self.item.read(cx).file().file_name(cx).to_string().into()
++    }
++
++    fn tab_content(&self, params: TabContentParams, _: &Window, cx: &App) -> AnyElement {
++        Label::new(self.tab_content_text(params.detail.unwrap_or_default(), cx))
++            .single_line()
++            .color(params.text_color())
++            .when(params.preview, |label| label.italic())
++            .into_any_element()
++    }
++
++    fn tab_icon(&self, _: &Window, cx: &App) -> Option<Icon> {
++        let path = self.item.read(cx).file().path().as_std_path().to_path_buf();
++        ItemSettings::get_global(cx)
++            .file_icons
++            .then(|| FileIcons::get_icon(&path, cx))
++            .flatten()
++            .map(Icon::from_path)
++    }
++
++    fn tab_tooltip_text(&self, cx: &App) -> Option<SharedString> {
++        let file = self.item.read(cx).file();
++        let path = match file.as_local() {
++            Some(local) => local.abs_path(cx).to_string_lossy().into_owned(),
++            None => file.full_path(cx).to_string_lossy().into_owned(),
++        };
++        Some(path.into())
++    }
++
++    fn breadcrumb_location(&self, _: &App) -> ToolbarItemLocation {
++        ToolbarItemLocation::PrimaryLeft
++    }
++
++    fn breadcrumbs(&self, cx: &App) -> Option<(Vec<HighlightedText>, Option<Font>)> {
++        let item = self.item.read(cx);
++        let project = self.project.read(cx);
++        let mut path = item.file().path().to_rel_path_buf();
++        if project.visible_worktrees(cx).count() > 1
++            && let Some(worktree) = project.worktree_for_id(item.worktree_id(cx), cx)
++        {
++            path = worktree.read(cx).root_name().join(&path);
++        }
++        let text = path.display(project.path_style(cx)).to_string();
++        Some((
++            vec![HighlightedText {
++                text: text.into(),
++                highlights: vec![],
++            }],
++            Some(ThemeSettings::get_global(cx).buffer_font.clone()),
++        ))
++    }
++
++    fn has_deleted_file(&self, cx: &App) -> bool {
++        self.item.read(cx).file().disk_state().is_deleted()
++    }
++
++    fn can_split(&self) -> bool {
++        true
++    }
++
++    fn clone_on_split(
++        &self,
++        _: Option<WorkspaceId>,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) -> Task<Option<Entity<Self>>> {
++        let item = self.item.clone();
++        let project = self.project.clone();
++        Task::ready(Some(cx.new(|cx| Self::new(item, project, window, cx))))
++    }
++
++    fn buffer_kind(&self, _: &App) -> workspace::item::ItemBufferKind {
++        workspace::item::ItemBufferKind::Singleton
++    }
++}
++
++impl ProjectItem for PdfViewer {
++    type Item = PdfItem;
++
++    fn for_project_item(
++        project: Entity<Project>,
++        _: Option<&Pane>,
++        item: Entity<Self::Item>,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) -> Self {
++        Self::new(item, project, window, cx)
++    }
++
++    fn for_broken_project_item(
++        abs_path: &Path,
++        is_local: bool,
++        error: &anyhow::Error,
++        window: &mut Window,
++        cx: &mut App,
++    ) -> Option<InvalidItemView> {
++        Some(InvalidItemView::new(abs_path, is_local, error, window, cx))
++    }
++}
++
++pub fn init(cx: &mut App) {
++    workspace::register_project_item::<PdfViewer>(cx);
++}
+diff --git a/crates/pdf_viewer/src/toolbar.rs b/crates/pdf_viewer/src/toolbar.rs
+new file mode 100644
+index 0000000..9a5c8d0
+--- /dev/null
++++ b/crates/pdf_viewer/src/toolbar.rs
+@@ -0,0 +1,90 @@
++use gpui::{Context, EventEmitter, Subscription, WeakEntity, Window};
++use ui::{IconButton, IconName, IconSize, Tooltip, prelude::*};
++use workspace::{ToolbarItemEvent, ToolbarItemLocation, ToolbarItemView, item::ItemHandle};
++
++use crate::{CopyAllText, PdfViewer, ResetZoom, ZoomIn, ZoomOut};
++
++#[derive(Default)]
++pub struct PdfViewToolbarControls {
++    viewer: Option<WeakEntity<PdfViewer>>,
++    _subscription: Option<Subscription>,
++}
++
++impl PdfViewToolbarControls {
++    pub fn new() -> Self {
++        Self::default()
++    }
++}
++
++impl Render for PdfViewToolbarControls {
++    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
++        let Some(viewer) = self.viewer.as_ref().and_then(|viewer| viewer.upgrade()) else {
++            return div().into_any_element();
++        };
++        let (page_label, zoom_percent) = {
++            let viewer = viewer.read(cx);
++            (viewer.page_label(), viewer.zoom_percent())
++        };
++        let weak = viewer.downgrade();
++        let on = move |action: fn(&mut PdfViewer, &mut Window, &mut Context<PdfViewer>)| {
++            let weak = weak.clone();
++            move |_: &gpui::ClickEvent, window: &mut Window, cx: &mut gpui::App| {
++                weak.update(cx, |viewer, cx| action(viewer, window, cx)).ok();
++            }
++        };
++
++        h_flex()
++            .gap_1()
++            .when_some(page_label, |row, label| {
++                row.child(Label::new(label).size(LabelSize::Small).color(Color::Muted))
++            })
++            .child(
++                IconButton::new("pdf-zoom-out", IconName::Dash)
++                    .icon_size(IconSize::Small)
++                    .tooltip(|_, cx| Tooltip::for_action("Zoom Out", &ZoomOut, cx))
++                    .on_click(on(|viewer, window, cx| viewer.zoom_out(&ZoomOut, window, cx))),
++            )
++            .child(
++                Button::new("pdf-zoom-reset", format!("{zoom_percent}%"))
++                    .label_size(LabelSize::Small)
++                    .tooltip(|_, cx| Tooltip::for_action("Fit Width", &ResetZoom, cx))
++                    .on_click(on(|viewer, window, cx| viewer.reset_zoom(&ResetZoom, window, cx))),
++            )
++            .child(
++                IconButton::new("pdf-zoom-in", IconName::Plus)
++                    .icon_size(IconSize::Small)
++                    .tooltip(|_, cx| Tooltip::for_action("Zoom In", &ZoomIn, cx))
++                    .on_click(on(|viewer, window, cx| viewer.zoom_in(&ZoomIn, window, cx))),
++            )
++            .child(
++                IconButton::new("pdf-copy-all", IconName::Copy)
++                    .icon_size(IconSize::Small)
++                    .tooltip(|_, cx| Tooltip::for_action("Copy All Text", &CopyAllText, cx))
++                    .on_click(on(|viewer, window, cx| {
++                        viewer.copy_all_text(&CopyAllText, window, cx)
++                    })),
++            )
++            .into_any_element()
++    }
++}
++
++impl EventEmitter<ToolbarItemEvent> for PdfViewToolbarControls {}
++
++impl ToolbarItemView for PdfViewToolbarControls {
++    fn set_active_pane_item(
++        &mut self,
++        active_pane_item: Option<&dyn ItemHandle>,
++        _: &mut Window,
++        cx: &mut Context<Self>,
++    ) -> ToolbarItemLocation {
++        self.viewer = None;
++        self._subscription = None;
++        let Some(viewer) = active_pane_item.and_then(|item| item.downcast::<PdfViewer>()) else {
++            return ToolbarItemLocation::Hidden;
++        };
++        self._subscription = Some(cx.observe(&viewer, |_, _, cx| cx.notify()));
++        self.viewer = Some(viewer.downgrade());
++        cx.notify();
++        ToolbarItemLocation::PrimaryRight
++    }
++}
+diff --git a/crates/project/src/image_store.rs b/crates/project/src/image_store.rs
+index cb922da..5ca7ef0 100644
+--- a/crates/project/src/image_store.rs
++++ b/crates/project/src/image_store.rs
+@@ -330,6 +330,13 @@ trait ImageStoreImpl {
+         cx: &mut Context<ImageStore>,
+     ) -> Task<Result<()>>;
+ 
++    fn open_binary_file(
++        &self,
++        path: Arc<RelPath>,
++        worktree: Entity<Worktree>,
++        cx: &mut Context<ImageStore>,
++    ) -> Task<Result<LoadedBinaryFile>>;
++
+     fn as_local(&self) -> Option<Entity<LocalImageStore>>;
+     fn as_remote(&self) -> Option<Entity<RemoteImageStore>>;
+ }
+@@ -341,6 +348,10 @@ struct RemoteImageStore {
+     remote_image_listeners:
+         HashMap<ImageId, Vec<oneshot::Sender<anyhow::Result<Entity<ImageItem>>>>>,
+     loaded_images: HashMap<ImageId, Entity<ImageItem>>,
++    pending_binary_paths: HashMap<(u64, String), usize>,
++    binary_image_ids: HashSet<ImageId>,
++    loaded_binary_files: HashMap<ImageId, LoadedBinaryFile>,
++    binary_file_listeners: HashMap<ImageId, oneshot::Sender<Result<LoadedBinaryFile>>>,
+ }
+ 
+ struct LoadingRemoteImage {
+@@ -406,6 +417,10 @@ impl ImageStore {
+                 loading_remote_images_by_id: Default::default(),
+                 remote_image_listeners: Default::default(),
+                 loaded_images: Default::default(),
++                pending_binary_paths: Default::default(),
++                binary_image_ids: Default::default(),
++                loaded_binary_files: Default::default(),
++                binary_file_listeners: Default::default(),
+             })),
+             opened_images: Default::default(),
+             loading_images_by_path: Default::default(),
+@@ -512,6 +527,22 @@ impl ImageStore {
+         self.state.reload_images(images, cx)
+     }
+ 
++    pub fn open_binary_file(
++        &mut self,
++        project_path: ProjectPath,
++        cx: &mut Context<Self>,
++    ) -> Task<Result<LoadedBinaryFile>> {
++        let Some(worktree) = self
++            .worktree_store
++            .read(cx)
++            .worktree_for_id(project_path.worktree_id, cx)
++        else {
++            return Task::ready(Err(anyhow::anyhow!("no such worktree")));
++        };
++        self.state
++            .open_binary_file(project_path.path, worktree, cx)
++    }
++
+     fn add_image(&mut self, image: Entity<ImageItem>, cx: &mut Context<ImageStore>) -> Result<()> {
+         let image_id = image.read(cx).id;
+         self.opened_images.insert(image_id, image.downgrade());
+@@ -591,6 +622,12 @@ impl RemoteImageStore {
+                 let image_id =
+                     ImageId::from(NonZeroU64::new(state.id).context("invalid image id")?);
+ 
++                if let Some(file) = &state.file
++                    && self.take_pending_binary_path(file.worktree_id, &file.path)
++                {
++                    self.binary_image_ids.insert(image_id);
++                }
++
+                 self.loading_remote_images_by_id.insert(
+                     image_id,
+                     LoadingRemoteImage {
+@@ -621,9 +658,6 @@ impl RemoteImageStore {
+                         content.extend_from_slice(&chunk_data);
+                     }
+ 
+-                    let image_metadata = ImageItem::compute_metadata_from_bytes(&content).log_err();
+-                    let image = create_gpui_image(content)?;
+-
+                     let proto_file = loading.state.file.context("missing file in image state")?;
+                     let worktree_id = WorktreeId::from_proto(proto_file.worktree_id);
+                     let worktree = worktree_store
+@@ -636,6 +670,22 @@ impl RemoteImageStore {
+                             .context("invalid file in image state")?,
+                     );
+ 
++                    if self.binary_image_ids.remove(&image_id) {
++                        let loaded = LoadedBinaryFile { file, content };
++                        match self.binary_file_listeners.remove(&image_id) {
++                            Some(listener) => {
++                                listener.send(Ok(loaded)).ok();
++                            }
++                            None => {
++                                self.loaded_binary_files.insert(image_id, loaded);
++                            }
++                        }
++                        return Ok(None);
++                    }
++
++                    let image_metadata = ImageItem::compute_metadata_from_bytes(&content).log_err();
++                    let image = create_gpui_image(content)?;
++
+                     let entity = cx.new(|_cx| ImageItem {
+                         id: image_id,
+                         file,
+@@ -662,6 +712,32 @@ impl RemoteImageStore {
+         }
+     }
+ 
++    fn take_pending_binary_path(&mut self, worktree_id: u64, path: &str) -> bool {
++        let key = (worktree_id, path.to_owned());
++        let Some(count) = self.pending_binary_paths.get_mut(&key) else {
++            return false;
++        };
++        *count -= 1;
++        if *count == 0 {
++            self.pending_binary_paths.remove(&key);
++        }
++        true
++    }
++
++    fn wait_for_binary_file(
++        &mut self,
++        id: ImageId,
++        cx: &mut Context<Self>,
++    ) -> Task<Result<LoadedBinaryFile>> {
++        if let Some(loaded) = self.loaded_binary_files.remove(&id) {
++            return Task::ready(Ok(loaded));
++        }
++        self.binary_image_ids.insert(id);
++        let (tx, rx) = oneshot::channel();
++        self.binary_file_listeners.insert(id, tx);
++        cx.background_spawn(async move { rx.await? })
++    }
++
+     // TODO: subscribe to worktree and update image contents or at least mark as dirty on file changes
+ }
+ 
+@@ -729,6 +805,15 @@ impl ImageStoreImpl for Entity<LocalImageStore> {
+         })
+     }
+ 
++    fn open_binary_file(
++        &self,
++        path: Arc<RelPath>,
++        worktree: Entity<Worktree>,
++        cx: &mut Context<ImageStore>,
++    ) -> Task<Result<LoadedBinaryFile>> {
++        worktree.update(cx, |worktree, cx| worktree.load_binary_file(path.as_ref(), cx))
++    }
++
+     fn as_local(&self) -> Option<Entity<LocalImageStore>> {
+         Some(self.clone())
+     }
+@@ -783,6 +868,49 @@ impl ImageStoreImpl for Entity<RemoteImageStore> {
+         )))
+     }
+ 
++    fn open_binary_file(
++        &self,
++        path: Arc<RelPath>,
++        worktree: Entity<Worktree>,
++        cx: &mut Context<ImageStore>,
++    ) -> Task<Result<LoadedBinaryFile>> {
++        let worktree_id = worktree.read(cx).id().to_proto();
++        let unix_path = path.as_unix_str().to_owned();
++        let remote_store = self.clone();
++        let (project_id, client) = self.update(cx, |store, _| {
++            *store
++                .pending_binary_paths
++                .entry((worktree_id, unix_path.clone()))
++                .or_default() += 1;
++            (store.project_id, store.upstream_client.clone())
++        });
++
++        cx.spawn(async move |_image_store, cx| {
++            let response = client
++                .request(rpc::proto::OpenImageByPath {
++                    project_id,
++                    worktree_id,
++                    path: unix_path,
++                })
++                .await;
++            let response = match response {
++                Ok(response) => response,
++                Err(error) => {
++                    remote_store.update(cx, |store, _| {
++                        store.take_pending_binary_path(worktree_id, path.as_unix_str());
++                    });
++                    return Err(error);
++                }
++            };
++            let image_id = ImageId::from(
++                NonZeroU64::new(response.image_id).context("invalid image_id in response")?,
++            );
++            remote_store
++                .update(cx, |store, cx| store.wait_for_binary_file(image_id, cx))
++                .await
++        })
++    }
++
+     fn as_local(&self) -> Option<Entity<LocalImageStore>> {
+         None
+     }
+diff --git a/crates/project/src/project.rs b/crates/project/src/project.rs
+index d036d7c..6b9319e 100644
+--- a/crates/project/src/project.rs
++++ b/crates/project/src/project.rs
+@@ -3575,6 +3575,19 @@ impl Project {
+         Ok(())
+     }
+ 
++    pub fn open_binary_file(
++        &mut self,
++        path: impl Into<ProjectPath>,
++        cx: &mut Context<Self>,
++    ) -> Task<Result<worktree::LoadedBinaryFile>> {
++        if self.is_disconnected(cx) {
++            return Task::ready(Err(anyhow!(ErrorCode::Disconnected)));
++        }
++        self.image_store.update(cx, |image_store, cx| {
++            image_store.open_binary_file(path.into(), cx)
++        })
++    }
++
+     pub fn open_image(
+         &mut self,
+         path: impl Into<ProjectPath>,
+diff --git a/crates/zed/Cargo.toml b/crates/zed/Cargo.toml
+index 06b0ff3..a58bc5a 100644
+--- a/crates/zed/Cargo.toml
++++ b/crates/zed/Cargo.toml
+@@ -141,6 +141,7 @@ edit_prediction.workspace = true
+ edit_prediction_ui.workspace = true
+ http_client.workspace = true
+ image_viewer.workspace = true
++pdf_viewer.workspace = true
+ input_latency_ui.workspace = true
+ inspector_ui.workspace = true
+ install_cli.workspace = true
+diff --git a/crates/zed/src/main.rs b/crates/zed/src/main.rs
+index b9eb541..0a45183 100644
+--- a/crates/zed/src/main.rs
++++ b/crates/zed/src/main.rs
+@@ -741,6 +741,7 @@ fn main() {
+ 
+         editor::init(cx);
+         image_viewer::init(cx);
++        pdf_viewer::init(cx);
+         repl::notebook::init(cx);
+         diagnostics::init(cx);
+ 
+diff --git a/crates/zed/src/zed.rs b/crates/zed/src/zed.rs
+index 4d13f97..0ff97a3 100644
+--- a/crates/zed/src/zed.rs
++++ b/crates/zed/src/zed.rs
+@@ -1531,6 +1531,8 @@ fn initialize_pane(
+             toolbar.add_item(basedpyright_banner, window, cx);
+             let image_view_toolbar = cx.new(|_| image_viewer::ImageViewToolbarControls::new());
+             toolbar.add_item(image_view_toolbar, window, cx);
++            let pdf_view_toolbar = cx.new(|_| pdf_viewer::PdfViewToolbarControls::new());
++            toolbar.add_item(pdf_view_toolbar, window, cx);
+         })
+     });
+ }
+-- 
+2.54.0 (Apple Git-157)
+
