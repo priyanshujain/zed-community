@@ -2,12 +2,12 @@
   "version": "1.31.0",
   "assets": {
     "aarch64-darwin": {
-      "url": "https://github.com/priyanshujain/zed-community/releases/download/v1.31.0-20/zed-aarch64-darwin.tar.gz",
-      "hash": "sha256-wbvdVjxVda/sL0rGfypzUZQZPKM6ezZRPlXCWyq8tIo="
+      "url": "https://github.com/priyanshujain/zed-community/releases/download/v1.31.0-21/zed-aarch64-darwin.tar.gz",
+      "hash": "sha256-KblfurbXV0pmoqK8BBgBEguGxSZD2D/47Nb8sxSL/KI="
     },
     "x86_64-linux": {
-      "url": "https://github.com/priyanshujain/zed-community/releases/download/v1.31.0-20/zed-x86_64-linux.tar.gz",
-      "hash": "sha256-t7qf5rCTl7NdnIC8gf67Q9zxlwgtk2t8n/nuZCcybs0="
+      "url": "https://github.com/priyanshujain/zed-community/releases/download/v1.31.0-21/zed-x86_64-linux.tar.gz",
+      "hash": "sha256-DbLCkqh2yzk552xvMuzTEPZGwcBSd/OKLi+7dh8Ajf4="
     }
   }
 }
