@@ -1,0 +1,1 @@
+- Commit and push finished changes without asking.
