@@ -1,0 +1,239 @@
+diff --git a/assets/keymaps/default-macos.json b/assets/keymaps/default-macos.json
+index b37e65c..0847c76 100644
+--- a/assets/keymaps/default-macos.json
++++ b/assets/keymaps/default-macos.json
+@@ -1688,6 +1688,7 @@
+     "context": "ImageViewer",
+     "use_key_equivalents": true,
+     "bindings": {
++      "cmd-c": "image_viewer::CopyImage",
+       "cmd-=": "image_viewer::ZoomIn",
+       "cmd-+": "image_viewer::ZoomIn",
+       "cmd--": "image_viewer::ZoomOut",
+diff --git a/assets/keymaps/default-windows.json b/assets/keymaps/default-windows.json
+index e096c39..63ed18b 100644
+--- a/assets/keymaps/default-windows.json
++++ b/assets/keymaps/default-windows.json
+@@ -1610,6 +1610,7 @@
+   {
+     "context": "ImageViewer",
+     "bindings": {
++      "ctrl-c": "image_viewer::CopyImage",
+       "ctrl-=": "image_viewer::ZoomIn",
+       "ctrl-+": "image_viewer::ZoomIn",
+       "ctrl--": "image_viewer::ZoomOut",
+diff --git a/crates/image_viewer/Cargo.toml b/crates/image_viewer/Cargo.toml
+index 46047c3..28e5731 100644
+--- a/crates/image_viewer/Cargo.toml
++++ b/crates/image_viewer/Cargo.toml
+@@ -21,6 +21,7 @@ db.workspace = true
+ editor.workspace = true
+ file_icons.workspace = true
+ gpui.workspace = true
++image.workspace = true
+ language.workspace = true
+ log.workspace = true
+ menu.workspace = true
+diff --git a/crates/image_viewer/src/image_viewer.rs b/crates/image_viewer/src/image_viewer.rs
+index ed32c70..201facc 100644
+--- a/crates/image_viewer/src/image_viewer.rs
++++ b/crates/image_viewer/src/image_viewer.rs
+@@ -1,7 +1,7 @@
+ mod image_info;
+ mod image_viewer_settings;
+ 
+-use std::{path::Path, sync::Arc};
++use std::{io::Cursor, path::Path, sync::Arc};
+ 
+ use anyhow::Context as _;
+ use editor::{
+@@ -10,13 +10,14 @@ use editor::{
+ };
+ use file_icons::FileIcons;
+ use gpui::{
+-    AnyElement, App, Bounds, Context, DispatchPhase, Element, ElementId, Entity, EventEmitter,
+-    FocusHandle, Focusable, Font, GlobalElementId, ImageSource, InspectorElementId,
+-    InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+-    MouseUpEvent, ParentElement, PinchEvent, Pixels, Point, Render, RenderImage, ScrollDelta,
+-    ScrollEvent, Style, Styled, Subscription, Task, WeakEntity, Window, actions, checkerboard, div,
+-    img, point, px, size,
++    AnyElement, App, Bounds, ClipboardItem, Context, DismissEvent, DispatchPhase, Element,
++    ElementId, Entity, EventEmitter, FocusHandle, Focusable, Font, GlobalElementId, ImageSource,
++    InspectorElementId, InteractiveElement, IntoElement, LayoutId, MouseButton, MouseDownEvent,
++    MouseMoveEvent, MouseUpEvent, ParentElement, PinchEvent, Pixels, Point, Render, RenderImage,
++    ScrollDelta, ScrollEvent, Style, Styled, Subscription, Task, WeakEntity, Window, actions,
++    anchored, checkerboard, deferred, div, img, point, px, size,
+ };
++use image::ImageDecoder as _;
+ use language::File as _;
+ use persistence::ImageViewerDb;
+ use project::{
+@@ -24,13 +25,14 @@ use project::{
+ };
+ use settings::Settings;
+ use theme_settings::ThemeSettings;
+-use ui::{Tooltip, prelude::*};
++use ui::{ContextMenu, Tooltip, prelude::*};
+ use util::{ResultExt as _, paths::PathExt};
+ use workspace::{
+     ItemId, ItemSettings, Pane, ToolbarItemEvent, ToolbarItemLocation, ToolbarItemView, Workspace,
+     WorkspaceId, delete_unloaded_items,
+     invalid_item_view::InvalidItemView,
+     item::{HighlightedText, Item, ItemHandle, ProjectItem, SerializableItem, TabContentParams},
++    notifications::NotifyResultExt as _,
+ };
+ 
+ pub use crate::image_info::*;
+@@ -48,7 +50,9 @@ actions!(
+         /// Fit the image to view.
+         FitToView,
+         /// Zoom to actual size (100%).
+-        ZoomToActualSize
++        ZoomToActualSize,
++        /// Copy the image to the clipboard.
++        CopyImage
+     ]
+ );
+ 
+@@ -73,6 +77,8 @@ pub struct ImageView {
+     image_size: Option<(u32, u32)>,
+     pending_image: Option<Arc<gpui::Image>>,
+     displayed_image: Option<DisplayedImage>,
++    copy_image_task: Option<Task<()>>,
++    context_menu: Option<(Entity<ContextMenu>, Point<Pixels>, Subscription)>,
+ }
+ 
+ #[derive(Clone)]
+@@ -193,6 +199,8 @@ impl ImageView {
+             image_size,
+             pending_image: Some(pending_image),
+             displayed_image: None,
++            copy_image_task: None,
++            context_menu: None,
+         }
+     }
+ 
+@@ -272,6 +280,61 @@ impl ImageView {
+         }
+     }
+ 
++    fn copy_image(&mut self, _: &CopyImage, _window: &mut Window, cx: &mut Context<Self>) {
++        self.copy_image_task = None;
++
++        let image = self.image_item.read(cx).image.clone();
++        if image.format == gpui::ImageFormat::Png {
++            cx.write_to_clipboard(ClipboardItem::new_image(&image));
++            return;
++        }
++
++        let conversion = cx.background_spawn(async move { convert_to_png(&image) });
++        self.copy_image_task = Some(cx.spawn(async move |_, cx| {
++            let result = conversion
++                .await
++                .map_err(|error| format!("Failed to copy image: {error:#}"));
++            cx.update(|cx| {
++                if let Some(png_image) = result.notify_app_err(cx) {
++                    cx.write_to_clipboard(ClipboardItem::new_image(&png_image));
++                }
++            });
++        }));
++    }
++
++    fn deploy_context_menu(
++        &mut self,
++        event: &MouseDownEvent,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) {
++        if cfg!(any(target_os = "linux", target_os = "freebsd")) {
++            return;
++        }
++        self.last_mouse_position = None;
++        let context_menu = ContextMenu::build(window, cx, |menu, _, _| {
++            menu.context(self.focus_handle.clone())
++                .action("Copy", Box::new(CopyImage))
++        });
++        window.focus(&context_menu.focus_handle(cx), cx);
++        let subscription =
++            cx.subscribe_in(
++                &context_menu,
++                window,
++                |this, _, _: &DismissEvent, window, cx| {
++                    if this.context_menu.as_ref().is_some_and(|(menu, _, _)| {
++                        menu.focus_handle(cx).contains_focused(window, cx)
++                    }) {
++                        cx.focus_self(window);
++                    }
++                    this.context_menu.take();
++                    cx.notify();
++                },
++            );
++        self.context_menu = Some((context_menu, event.position, subscription));
++        cx.notify();
++    }
++
+     fn set_zoom(
+         &mut self,
+         new_zoom: f32,
+@@ -368,6 +431,23 @@ impl ImageView {
+     }
+ }
+ 
++fn convert_to_png(image: &gpui::Image) -> anyhow::Result<gpui::Image> {
++    let mut decoder = image::ImageReader::new(Cursor::new(&image.bytes))
++        .with_guessed_format()
++        .context("detecting image format")?
++        .into_decoder()
++        .context("creating image decoder")?;
++    let orientation = decoder.orientation().context("reading image orientation")?;
++    let mut decoded = image::DynamicImage::from_decoder(decoder).context("decoding image")?;
++    decoded.apply_orientation(orientation);
++
++    let mut png_bytes = Vec::new();
++    decoded
++        .write_to(Cursor::new(&mut png_bytes), image::ImageFormat::Png)
++        .context("encoding image as PNG")?;
++    Ok(gpui::Image::from_bytes(gpui::ImageFormat::Png, png_bytes))
++}
++
+ struct ImageContentElement {
+     image_view: Entity<ImageView>,
+ }
+@@ -694,6 +774,8 @@ impl Item for ImageView {
+                 image_size,
+                 pending_image,
+                 displayed_image,
++                copy_image_task: None,
++                context_menu: None,
+             }
+         })))
+     }
+@@ -811,6 +893,10 @@ impl Render for ImageView {
+             .on_action(cx.listener(Self::fit_to_view))
+             .on_action(cx.listener(Self::zoom_to_actual_size))
+             .on_action(cx.listener(Self::reveal_in_file_manager))
++            .when(
++                cfg!(not(any(target_os = "linux", target_os = "freebsd"))),
++                |this| this.on_action(cx.listener(Self::copy_image)),
++            )
+             .size_full()
+             .relative()
+             .bg(cx.theme().colors().editor_background)
+@@ -828,6 +914,7 @@ impl Render for ImageView {
+                     .on_pinch(cx.listener(Self::handle_pinch))
+                     .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
+                     .on_mouse_down(MouseButton::Middle, cx.listener(Self::handle_mouse_down))
++                    .on_mouse_down(MouseButton::Right, cx.listener(Self::deploy_context_menu))
+                     .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
+                     .on_mouse_up(MouseButton::Middle, cx.listener(Self::handle_mouse_up))
+                     .on_mouse_move(cx.listener(Self::handle_mouse_move))
+@@ -835,6 +922,9 @@ impl Render for ImageView {
+ 
+                 container
+             })
++            .children(self.context_menu.as_ref().map(|(menu, position, _)| {
++                deferred(anchored().position(*position).child(menu.clone())).with_priority(1)
++            }))
+     }
+ }
+ 
